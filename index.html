@@ -6,7 +6,9 @@
 <title>Portal Data PTK</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Source+Serif+4:opsz,wght@8..60,500;8..60,600;8..60,700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
@@ -148,15 +150,144 @@
 
 <script>
 /* =========================================================================
-   PORTAL DATA PTK — versi backend sungguhan (Supabase: Postgres + Auth)
-   ISI DUA NILAI DI BAWAH INI dengan milik proyek Supabase Anda sendiri
-   (Project Settings > API di dashboard Supabase). Lihat PANDUAN-DEPLOY.md
+   PORTAL DATA PTK — backend Firebase (Firestore + Authentication)
+   ISI FIREBASE_CONFIG di bawah dengan milik proyek Firebase Anda
+   (Project settings > General > Your apps > Web app > SDK setup and configuration).
+   Lihat PANDUAN-FIREBASE.md
    ========================================================================= */
-const SUPABASE_URL = 'https://ujbyvjdaqqqneiviiozd.supabase.co';
-const SUPABASE_ANON_KEY = 'sb_publishable_KbpuNSX6xcIMgICpmfNx-Q_vAy9oemT';
+const FIREBASE_CONFIG = {
+  apiKey: 'AIzaSyBLy3CQPfPL5yJJzknvGXLJHP65cEZf3GA',
+  authDomain: 'ptk-siswa-bulanan.firebaseapp.com',
+  projectId: 'ptk-siswa-bulanan',
+  storageBucket: 'ptk-siswa-bulanan.firebasestorage.app',
+  messagingSenderId: '2474865714',
+  appId: '1:2474865714:web:aa50b30a17212cdcc5382b'
+};
+const NOT_CONFIGURED = String(FIREBASE_CONFIG.apiKey).startsWith('GANTI_');
 
-const NOT_CONFIGURED = SUPABASE_URL.startsWith('GANTI_') || SUPABASE_ANON_KEY.startsWith('GANTI_');
-const sb = NOT_CONFIGURED ? null : window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+/* ---- Adaptor: meniru gaya query Firebase di atas Firestore (filter eq/in dikirim ke server,
+        gt/contains/order dikerjakan di sisi klien; data per sekolah berukuran kecil) ---- */
+function makeFirebaseClient(app){
+  const db = app.firestore(), fbAuth = app.auth();
+  const iso = ()=> new Date().toISOString();
+  const clean = o => JSON.parse(JSON.stringify(o, (k,v)=> v===undefined ? null : v));
+  const err = e => ({message: (e && e.message) || String(e)});
+  const authReady = new Promise(res=>{ const un = fbAuth.onAuthStateChanged(u=>{ un(); res(u); }); });
+  const wrapUser = u => u ? {id:u.uid, email:u.email} : null;
+
+  class Q {
+    constructor(t){ this.t=t; this.f=[]; this.ord=[]; this.op='select'; this.payload=null; this.opts={}; this.rows=false; this.one=null; }
+    select(){ if(this.op!=='select') this.rows=true; return this; }
+    insert(p){ this.op='insert'; this.payload=p; return this; }
+    upsert(p,o){ this.op='upsert'; this.payload=p; this.opts=o||{}; return this; }
+    update(p){ this.op='update'; this.payload=p; return this; }
+    delete(){ this.op='delete'; return this; }
+    eq(k,v){ this.f.push({k,op:'eq',v}); return this; }
+    in(k,v){ this.f.push({k,op:'in',v}); return this; }
+    gt(k,v){ this.f.push({k,op:'gt',v}); return this; }
+    contains(k,v){ this.f.push({k,op:'contains',v}); return this; }
+    order(k,o){ this.ord.push({k,asc:!(o&&o.ascending===false)}); return this; }
+    single(){ this.one='single'; return this; }
+    maybeSingle(){ this.one='maybe'; return this; }
+    then(a,b){ return this.run().then(a,b); }
+
+    async fetch(){
+      const col = db.collection(this.t);
+      let rows, rest = this.f;
+      const idF = rest.find(x=>x.k==='id' && (x.op==='eq'||x.op==='in'));
+      if(idF){
+        const ids = (idF.op==='eq' ? [idF.v] : idF.v).map(String);
+        rows = (await Promise.all(ids.map(i=>col.doc(i).get()))).filter(s=>s.exists).map(s=>({...s.data(), id:s.id}));
+        rest = rest.filter(x=>x!==idF);
+      } else {
+        const server = rest.filter(x=>x.op==='eq' && x.v!==null && x.v!==undefined);
+        const inF = rest.find(x=>x.op==='in');
+        rest = rest.filter(x=>!server.includes(x) && x!==inF);
+        if(inF && !inF.v.length) return [];
+        let base = col; server.forEach(x=>{ base = base.where(x.k,'==',x.v); });
+        const run = async q => (await q.get()).docs.map(d=>({...d.data(), id:d.id}));
+        if(inF){
+          const parts = []; for(let i=0;i<inF.v.length;i+=30) parts.push(inF.v.slice(i,i+30));
+          rows = (await Promise.all(parts.map(p=>run(base.where(inF.k,'in',p))))).flat();
+        } else rows = await run(base);
+      }
+      rest.forEach(x=>{
+        if(x.op==='eq') rows = rows.filter(r=>r[x.k]===x.v);
+        if(x.op==='gt') rows = rows.filter(r=>r[x.k]>x.v);
+        if(x.op==='contains') rows = rows.filter(r=>r[x.k] && Object.entries(x.v).every(([a,b])=>r[x.k][a]===b));
+      });
+      if(this.ord.length) rows.sort((a,b)=>{
+        for(const o of this.ord){
+          const x=a[o.k], y=b[o.k]; if(x===y) continue;
+          if(x==null) return 1; if(y==null) return -1;
+          return (x>y?1:-1)*(o.asc?1:-1);
+        } return 0; });
+      return rows;
+    }
+    async commit(ops){ for(let i=0;i<ops.length;i+=450){ const b=db.batch(); ops.slice(i,i+450).forEach(f=>f(b)); await b.commit(); } }
+    async run(){
+      try{
+        const col = db.collection(this.t); let out;
+        if(this.op==='select') out = await this.fetch();
+        else if(this.op==='insert'){
+          const arr = [].concat(this.payload); out = [];
+          const ops = arr.map(p=>{ const id = p.id || col.doc().id; const d = clean({...p, id, created_at: p.created_at||iso()}); out.push(d); return b=>b.set(col.doc(id), d); });
+          await this.commit(ops);
+        } else if(this.op==='upsert'){
+          const keys = String(this.opts.onConflict||'id').split(',').map(s=>s.trim());
+          const arr = [].concat(this.payload); out = [];
+          const ops = arr.map(p=>{ const id = keys.map(k=>String(p[k])).join('__').replace(/\//g,'_'); const d = clean({...p, id}); out.push(d); return b=>b.set(col.doc(id), d, {merge:true}); });
+          await this.commit(ops);
+        } else if(this.op==='update'){
+          const rows = await this.fetch(); const d = clean(this.payload);
+          await this.commit(rows.map(r=>b=>b.update(col.doc(r.id), d)));
+          out = rows.map(r=>({...r, ...d}));
+        } else if(this.op==='delete'){
+          const rows = await this.fetch();
+          await this.commit(rows.map(r=>b=>b.delete(col.doc(r.id)))); out = rows;
+        }
+        if(this.op!=='select' && !this.rows) out = null;
+        if(this.one && Array.isArray(out)){
+          if(!out.length) return this.one==='single' ? {data:null, error:{message:'Data tidak ditemukan'}} : {data:null, error:null};
+          out = out[0];
+        }
+        return {data:out, error:null};
+      }catch(e){ console.error(this.t, this.op, e); return {data:null, error:err(e)}; }
+    }
+  }
+
+  return {
+    from: t => new Q(t),
+    rpc: async name => {
+      if(name==='list_approved_pengawas'){
+        const r = await new Q('profiles').eq('role','pengawas').eq('status','approved').select();
+        return {data:(r.data||[]).map(p=>({id:p.id, name:p.name, wilayah:p.wilayah||null})), error:r.error};
+      }
+      return {data:null, error:{message:'RPC tidak dikenal: '+name}};
+    },
+    auth: {
+      getSession: async()=>{ const u = await authReady; return {data:{session: u?{user:wrapUser(u)}:null}}; },
+      getUser: async()=>{ const u = await authReady; return {data:{user: wrapUser(fbAuth.currentUser || u)}}; },
+      signOut: async()=>{ await fbAuth.signOut(); return {error:null}; },
+      signInWithPassword: async({email,password})=>{
+        try{ const c = await fbAuth.signInWithEmailAndPassword(email,password); return {data:{user:wrapUser(c.user)}, error:null}; }
+        catch(e){ return {data:null, error:{message: /user-not-found|wrong-password|invalid-credential|invalid-login/.test(e.code||'') ? 'Invalid login credentials' : e.message}}; }
+      },
+      signUp: async({email,password,options})=>{
+        try{
+          const c = await fbAuth.createUserWithEmailAndPassword(email,password);
+          const m = (options&&options.data)||{};
+          await db.collection('profiles').doc(c.user.uid).set(clean({
+            id:c.user.uid, name:m.name, role:m.role||'operator', status:'pending', school_id:null,
+            npsn:m.npsn||null, wilayah:m.wilayah||null, instansi:m.instansi||null, created_at:iso() }));
+          return {data:{user:wrapUser(c.user), session:{}}, error:null};
+        }catch(e){ return {data:{user:null, session:null}, error:{message: e.code==='auth/email-already-in-use' ? 'User already registered' : (e.code==='auth/weak-password' ? 'Kata sandi minimal 6 karakter' : e.message)}}; }
+      }
+    }
+  };
+}
+const _fbApp = NOT_CONFIGURED ? null : firebase.initializeApp(FIREBASE_CONFIG);
+const sb = NOT_CONFIGURED ? null : makeFirebaseClient(_fbApp);
 
 const JENJANGS = ['TK','SD','SMP'];
 const STATUS_LABEL = { draft:'Belum Diajukan', diajukan:'Menunggu Verifikasi', terverifikasi:'Terverifikasi', revisi:'Perlu Perbaikan', pembatalan:'Menunggu Persetujuan Pembatalan' };
@@ -257,7 +388,7 @@ function fmtDateTime(iso){
   return d.toLocaleDateString('id-ID',{day:'2-digit',month:'short',year:'numeric'}) + ' ' + d.toLocaleTimeString('id-ID',{hour:'2-digit',minute:'2-digit'});
 }
 // Username -> alamat email semu, agar pengguna cukup mengingat "username",
-// sementara Supabase Auth tetap bekerja dengan kredensial yang benar-benar aman.
+// sementara Firebase Auth tetap bekerja dengan kredensial yang benar-benar aman.
 function toEmail(username){ return username.trim().toLowerCase().replace(/[^a-z0-9._-]/g,'') + '@ptk.local'; }
 
 /* ------------------------------- app state -------------------------------- */
@@ -296,7 +427,7 @@ function mount(html){
   // tampilan TIDAK melompat balik ke atas atau ke kiri — posisi tetap seperti semula.
   const scrollY = window.scrollY;
   const tableScrollPositions = Array.from(document.querySelectorAll('.table-scroll')).map(el=>el.scrollLeft);
-  document.getElementById('app').innerHTML = html + (NOT_CONFIGURED ? '<div class="setup-warning">⚠️ Portal belum terhubung ke Supabase. Isi SUPABASE_URL dan SUPABASE_ANON_KEY di bagian atas berkas HTML ini (lihat PANDUAN-DEPLOY.md).</div>' : '');
+  document.getElementById('app').innerHTML = html + (NOT_CONFIGURED ? '<div class="setup-warning">⚠️ Portal belum terhubung ke Firebase. Isi FIREBASE_CONFIG di bagian atas berkas HTML ini (lihat PANDUAN-FIREBASE.md).</div>' : '');
   window.scrollTo(0, scrollY);
   document.querySelectorAll('.table-scroll').forEach((el,i)=>{ if(tableScrollPositions[i]!==undefined) el.scrollLeft = tableScrollPositions[i]; });
 }
@@ -488,7 +619,7 @@ async function doRegister(e){
 
   if(role==='operator'){
     if(!data.session){
-      APP.authMsg={type:'error', text:'Akun dibuat, namun sesi belum aktif (konfirmasi email masih diwajibkan di pengaturan Supabase). Nonaktifkan "Confirm email" di Auth Settings, lalu daftar ulang.'};
+      APP.authMsg={type:'error', text:'Akun dibuat, namun sesi belum aktif (konfirmasi email masih diwajibkan di pengaturan Firebase). Nonaktifkan "Confirm email" di Auth Settings, lalu daftar ulang.'};
       render(); return;
     }
     const {data:school, error:schoolErr} = await sb.from('schools').insert({name:schoolName, npsn, jenjang, operator_id:user.id, pengawas_id:pengawasId}).select().single();
@@ -497,7 +628,7 @@ async function doRegister(e){
     }
   } else if(role==='kepala_sekolah'){
     if(!data.session){
-      APP.authMsg={type:'error', text:'Akun dibuat, namun sesi belum aktif (konfirmasi email masih diwajibkan di pengaturan Supabase), sehingga sekolah BELUM tertaut ke akun ini. Nonaktifkan "Confirm email" di Auth Settings lalu daftar ulang, ATAU minta Admin menautkan sekolahnya secara manual lewat menu Sekolah & Penugasan Pengawas → kolom Kepala Sekolah, setelah akun ini disetujui.'};
+      APP.authMsg={type:'error', text:'Akun dibuat, namun sesi belum aktif (konfirmasi email masih diwajibkan di pengaturan Firebase), sehingga sekolah BELUM tertaut ke akun ini. Nonaktifkan "Confirm email" di Auth Settings lalu daftar ulang, ATAU minta Admin menautkan sekolahnya secara manual lewat menu Sekolah & Penugasan Pengawas → kolom Kepala Sekolah, setelah akun ini disetujui.'};
       render(); return;
     }
     const {data:foundSchool, error:findErr} = await sb.from('schools').select('*').eq('npsn', npsn).maybeSingle();
@@ -524,8 +655,8 @@ function renderRoot(){ return APP.user ? renderShell() : renderAuth(); }
 
 function renderAuth(){
   if(NOT_CONFIGURED){
-    return `<div class="auth-wrap"><div class="auth-card"><div class="auth-header kawung-pattern"><div class="stamp">PTK</div><h1>Portal Data PTK</h1><p>Menunggu konfigurasi Supabase</p></div>
-    <div class="auth-body"><p>Buka berkas HTML ini di editor teks, isi <code>SUPABASE_URL</code> dan <code>SUPABASE_ANON_KEY</code> di bagian atas kode dengan milik proyek Supabase Anda, lalu unggah ulang / muat ulang halaman. Lihat <strong>PANDUAN-DEPLOY.md</strong> untuk langkah lengkap.</p></div></div></div>`;
+    return `<div class="auth-wrap"><div class="auth-card"><div class="auth-header kawung-pattern"><div class="stamp">PTK</div><h1>Portal Data PTK</h1><p>Menunggu konfigurasi Firebase</p></div>
+    <div class="auth-body"><p>Buka berkas HTML ini di editor teks, isi <code>FIREBASE_CONFIG</code> di bagian atas kode dengan milik proyek Firebase Anda, lalu unggah ulang / muat ulang halaman. Lihat <strong>PANDUAN-FIREBASE.md</strong> untuk langkah lengkap.</p></div></div></div>`;
   }
   const msg = APP.authMsg ? `<div class="msg ${APP.authMsg.type==='error'?'msg-error':'msg-ok'}">${esc(APP.authMsg.text)}</div>` : '';
   return `
@@ -543,7 +674,7 @@ function renderAuth(){
         </div>
         ${msg}
         ${APP.authView==='login' ? renderLoginForm() : renderRegisterForm()}
-        ${APP.authView==='login' ? `<div class="demo-note">Kata sandi disimpan &amp; diverifikasi secara aman oleh Supabase Auth (bukan disimpan sebagai teks biasa).</div>` : ''}
+        ${APP.authView==='login' ? `<div class="demo-note">Kata sandi disimpan &amp; diverifikasi secara aman oleh Firebase Auth (bukan disimpan sebagai teks biasa).</div>` : ''}
       </div>
     </div>
   </div>`;
@@ -780,9 +911,8 @@ async function adminDecidePengawas(id, status){
 
 /* ---------------------- Kelola Pengguna & Admin ---------------------- */
 function makeTempClient(){
-  return window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
-    auth:{ storageKey:'sb-temp-'+uid(), persistSession:false, autoRefreshToken:false }
-  });
+  const app = firebase.initializeApp(FIREBASE_CONFIG, 'tmp-'+uid());
+  return makeFirebaseClient(app);
 }
 function roleTag(r){ return {admin:'Admin', operator:'Operator', kepala_sekolah:'Kepala Sekolah', pengawas:'Pengawas', dinas:'Dinas'}[r] || r; }
 function statusTag(s){ return {approved:'Aktif', pending:'Menunggu', rejected:'Ditolak', nonaktif:'Nonaktif'}[s] || s; }
@@ -856,7 +986,7 @@ async function adminDeleteUser(userId, userName){
     return;
   }
   if(!data || data.length===0){
-    alert('Akun tidak terhapus. Kemungkinan besar aturan keamanan (RLS) di Supabase belum mengizinkan aksi DELETE pada tabel profiles untuk role Admin. Silakan periksa policy RLS tabel "profiles" di dashboard Supabase.');
+    alert('Akun tidak terhapus. Kemungkinan besar aturan keamanan (RLS) di Firebase belum mengizinkan aksi DELETE pada tabel profiles untuk role Admin. Silakan periksa policy RLS tabel "profiles" di dashboard Firebase.');
     return;
   }
   await loadAllUsersForAdmin();
