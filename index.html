@@ -2481,7 +2481,7 @@ function lbWordSave(title, bodyHtml, fileName, css){
   const html = `<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" xmlns="http://www.w3.org/TR/REC-html40"><head><meta charset="utf-8"><title>${esc(title)}</title>
   <!--[if gte mso 9]><xml><w:WordDocument><w:View>Print</w:View><w:Zoom>100</w:Zoom></w:WordDocument></xml><![endif]-->
   <style>
-  @page Section1{size:935.4pt 609.4pt; mso-page-orientation:landscape; margin:28pt 28pt 28pt 28pt;}
+  @page Section1{size:1008pt 612pt; mso-page-orientation:landscape; margin:36pt 36pt 36pt 36pt;}
   div.Section1{page:Section1}
   body{font-family:Arial,Helvetica,sans-serif;font-size:8pt;color:#000}
   table{border-collapse:collapse}
@@ -2495,31 +2495,41 @@ function lbWordSave(title, bodyHtml, fileName, css){
 function lbWord(){
   const L = APP.lb; if(!L) return; const school = L.school || mySchool();
   const safe = sanitizeFileName(school.name);
+  const BD = 'border="1" cellspacing="0" cellpadding="2" width="100%"';
   if(lbTabNow()==='guru'){
     const rows = L.recs.map((r,i)=>`<tr><td align="center">${i+1}</td>${LB.map(e=>{ const v = lbCell(e,r,school).val;
       return `<td${['jk','th','bl','num','sum'].includes(e.t)?' align="center"':''}>${esc(v)}</td>`; }).join('')}</tr>`).join('');
     const s = L.sig, nm = x=>esc(x||'..............................');
+    // lebar kolom relatif (jumlah 24 kolom) agar tabel pas di lebar kertas Legal
+    const cw = [4,30,4,9,12,22,14,14,9,18,13,32,5,5,5,5,12,12,12,6,6,6,7,16], tot = cw.reduce((a,b)=>a+b,0);
+    const cols = '<colgroup>'+cw.map(w=>`<col width="${(w/tot*100).toFixed(2)}%">`).join('')+'</colgroup>';
     const body = `<table width="100%"><tr><td><b style="font-size:11pt">E. KEADAAN GURU — ${esc(school.name)}</b></td><td align="right"><b style="font-size:11pt">${esc(monthLabel(L.period).toUpperCase())}</b></td></tr></table>
-      <table class="g" border="1" cellspacing="0" cellpadding="2" width="100%"><thead>${LB_HEAD}</thead><tbody>${rows}</tbody></table><br>
+      <table class="g" ${BD} style="table-layout:fixed;border-collapse:collapse;">${cols}<thead>${LB_HEAD}</thead><tbody>${rows}</tbody></table><br>
       <table width="100%"><tr>
         <td align="center" width="50%">Mengetahui,<br>Pengawas Sekolah<br><br><br><br><b><u>${nm(s.pwNama)}</u></b><br>NIP. ${nm(s.pwNip)}</td>
         <td align="center" width="50%">${esc((s.tempat||'................')+', '+(s.tgl||'....................'))}<br>Kepala Sekolah<br><br><br><br><b><u>${nm(s.ksNama)}</u></b><br>NIP. ${nm(s.ksNip)}</td>
       </tr></table>`;
     lbWordSave('Keadaan Guru '+school.name, body, 'Keadaan-Guru-'+safe+'-'+L.period+'.doc',
-      'th,td{border:1px solid #000;padding:2px 3px;vertical-align:top} th{background:#eeeeee;text-align:center;vertical-align:middle} .c{text-align:center}');
+      'table.g th,table.g td{border:1px solid #000;padding:2px 3px;vertical-align:top;font-size:7pt;word-wrap:break-word} table.g th{background:#eeeeee;text-align:center;vertical-align:middle}');
     return;
   }
   let body = lbSdBodyHtml(school, L, true);
-  // Word tidak mendukung tata letak flex: ubah dua kolom (kiri/kanan) menjadi tabel
+  // tabel keadaan siswa: beri garis di setiap kolom dan lebar penuh
+  body = body.replace('<table class="lb-tbl sd-tbl">', `<table class="lb-tbl sd-tbl" ${BD} style="border-collapse:collapse;">`);
+  // Word tidak mendukung tata letak flex: ubah dua kolom (kiri/kanan) menjadi tabel; tabel kanan juga diberi garis
   const a1 = '<div class="sdgrid"><div class="sdL">', a2 = '</div><div class="sdR">';
   const endRe = /<\/div><\/div>(\s*<div class="sec" style="margin-top:10px;">)/;
-  if(body.includes(a1) && body.includes(a2) && endRe.test(body)){
-    body = body.replace(a1, '<table width="100%" cellspacing="0" cellpadding="0"><tr><td valign="top" width="58%">')
-               .replace(a2, '</td><td valign="top" width="42%" style="padding-left:10px;">')
-               .replace(endRe, '</td></tr></table>$1');
+  const iA = body.indexOf(a1), iR = body.indexOf(a2), m = endRe.exec(body);
+  if(iA>=0 && iR>iA && m && m.index>iR){
+    const head  = body.slice(0, iA);
+    const left  = body.slice(iA+a1.length, iR);
+    const right = body.slice(iR+a2.length, m.index).replace(/<table class="kv">/g, `<table class="kv" ${BD} style="border-collapse:collapse;">`);
+    const tail  = body.slice(m.index+12);
+    body = head + '<table width="100%" cellspacing="0" cellpadding="0"><tr><td valign="top" width="57%">' + left +
+           '</td><td valign="top" width="43%" style="padding-left:10px;">' + right + '</td></tr></table>' + tail;
   }
   lbWordSave('Lapor Bulanan '+school.name+' '+monthLabel(L.period), body, 'Lapor-Bulanan-'+safe+'-'+L.period+'.doc',
-    '.sd-tbl{width:100%} .sd-tbl th,.sd-tbl td{border:1px solid #000;padding:1px 3px;font-size:7pt} .sd-tbl th{background:#eeeeee;text-align:center} .c{text-align:center} .kv td{padding:0 3px;vertical-align:top;font-size:7.5pt} .st{font-weight:bold;margin:4px 0 1px}');
+    '.sd-tbl th,.sd-tbl td{border:1px solid #000;padding:1px 3px;font-size:7pt} .sd-tbl th{background:#eeeeee;text-align:center} .c{text-align:center} table.kv td{border:1px solid #000;padding:1px 4px;vertical-align:top;font-size:7.5pt} .sdhead table.kv td{border:none;padding:0 3px} .st{font-weight:bold;margin:4px 0 1px}');
 }
 function lbExcel(){
   if(lbTabNow()==='guru') return lbExcelGuru();
