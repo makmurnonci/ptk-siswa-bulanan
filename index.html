@@ -88,8 +88,6 @@
   .topbar .sub{color:var(--muted); font-size:12.5px; margin-top:2px;}
   .content{padding:24px 28px 60px; flex:1;}
   .lb-in{width:100%;min-width:64px;padding:4px 6px;border:1px dashed #d9a441;background:#FFFBEF;border-radius:4px;font-size:12px;box-sizing:border-box}
-  .lb-in.st-keep{background:#EAF2FB;border:1px solid #7da7d9} .lb-in.st-auto{background:#EAF6EF;border:1px solid #6fb08f} .lb-in.st-edit{background:#FFF1DC;border:1px solid #e08a1e}
-  .lb-leg{display:flex;flex-wrap:wrap;gap:8px 16px;margin:10px 0 0;font-size:12.5px} .lb-leg span.chip{display:inline-block;width:14px;height:14px;border-radius:3px;vertical-align:-2px;margin-right:5px}
   .sdgrid{display:flex;gap:16px;align-items:flex-start;flex-wrap:wrap;margin-top:10px} .sdL{flex:2 1 560px;min-width:0} .sdR{flex:1 1 300px;min-width:260px;overflow-x:auto} .sdR .kv{width:100%} .sdR .lb-in{min-width:60px}
   .kv td{padding:2px 4px;vertical-align:middle;font-size:13px} .sec .st{font-weight:700;color:var(--navy-dark);margin:10px 0 3px} .two{display:flex;gap:14px;flex-wrap:wrap}
   .sd-tbl td.c{text-align:center}
@@ -443,9 +441,10 @@ function mount(html){
 /* ------------------------------- bootstrap -------------------------------- */
 async function boot(){
   if(NOT_CONFIGURED){ render(); return; }
-  const t0 = performance.now();
-  const [,,,{data:{session}}] = await Promise.all([loadInstruments(), loadStudentInstruments(), loadApprovedPengawasList(), sb.auth.getSession()]);
-  console.log('[waktu] data awal dimuat', Math.round(performance.now()-t0), 'ms');
+  await loadInstruments();
+  await loadStudentInstruments();
+  await loadApprovedPengawasList();
+  const {data:{session}} = await sb.auth.getSession();
   if(session){
     const profile = await fetchMyProfile();
     if(profile && profile.status==='approved'){
@@ -461,9 +460,8 @@ async function boot(){
 }
 
 async function loadStudentInstruments(){
-  const [{data:classes},{data:religions}] = await Promise.all([
-    sb.from('student_classes').select('*').order('sort_order'),
-    sb.from('student_religions').select('*').order('sort_order')]);
+  const {data:classes} = await sb.from('student_classes').select('*').order('sort_order');
+  const {data:religions} = await sb.from('student_religions').select('*').order('sort_order');
   APP.studentClasses = {TK:[],SD:[],SMP:[]};
   APP.studentReligions = {TK:[],SD:[],SMP:[]};
   (classes||[]).forEach(c=>{ APP.studentClasses[c.jenjang].push({_id:c.id, key:c.key, label:c.label}); });
@@ -480,8 +478,7 @@ async function loadApprovedPengawasList(){
   APP.approvedPengawasList = data || [];
 }
 async function fetchMyProfile(){
-  const {data:{session:ses}} = await sb.auth.getSession();
-  const user = ses && ses.user;
+  const {data:{user}} = await sb.auth.getUser();
   if(!user) return null;
   const {data} = await sb.from('profiles').select('*').eq('id', user.id).single();
   return data;
@@ -489,14 +486,17 @@ async function fetchMyProfile(){
 async function afterLoginLoad(){
   if(APP.user.role==='operator' || APP.user.role==='kepala_sekolah'){
     await loadMySchool();
-    if(APP.mySchoolObj){ await Promise.all([loadOperatorMonth(APP.opMonth), loadOperatorStudentMonth(APP.opMonth)]); }
+    if(APP.mySchoolObj){ await loadOperatorMonth(APP.opMonth); await loadOperatorStudentMonth(APP.opMonth); }
   }
   if(APP.user.role==='admin'){
-    await Promise.all([loadAllSchools(), loadAllUsersForAdmin(), loadAdminPendingCancellations()]);
+    await loadAllSchools();
+    await loadAllUsersForAdmin();
+    await loadAdminPendingCancellations();
   }
   if(APP.user.role==='pengawas'){
     await loadMyBinaan();
-    await Promise.all([loadPengawasPendingUsers(), loadPengawasPendingCancellations()]);
+    await loadPengawasPendingUsers();
+    await loadPengawasPendingCancellations();
     if(APP.myBinaanSchools.length){ APP.pgSchoolId = APP.myBinaanSchools[0].id; await loadPengawasMonth(); await loadPengawasStudentMonth(); }
   }
   if(APP.user.role==='dinas'){
@@ -789,28 +789,28 @@ function renderTopbar(){
   </div>`;
 }
 
-// Mengembalikan FUNGSI pemuat data (dijalankan hanya saat perlu) untuk halaman `p` sesuai role yang aktif, atau null bila halaman
+// Mengembalikan Promise loader data untuk halaman `p` sesuai role yang aktif, atau null bila halaman
 // tidak butuh pemuatan data dari server (murni tampilan/state lokal).
 function pageLoader(p){
   const role = APP.user.role;
-  if(p==='dataPTK' && (role==='operator' || role==='kepala_sekolah')) return ()=>Promise.all([loadOperatorMonth(APP.opMonth), loadOperatorStudentMonth(APP.opMonth)]);
-  if(p==='riwayat' && (role==='operator' || role==='kepala_sekolah')) return ()=>loadOperatorHistory();
-  if(p==='laporan' && (role==='operator' || role==='kepala_sekolah')) return ()=>loadLaporan(APP.lbMonth || APP.opMonth);
-  if(p==='laporanSekolah' && role==='admin') return ()=>loadAllSchools().then(loadLaporanView);
-  if(p==='laporanSekolah' && role==='pengawas') return ()=>loadMyBinaan().then(loadLaporanView);
-  if(p==='verifikasi' && role==='pengawas') return ()=>Promise.all([loadPengawasMonth(), loadPengawasStudentMonth()]);
-  if(p==='persetujuan' && role==='pengawas') return ()=>loadPengawasPendingUsers();
-  if(p==='dashboard' && role==='pengawas') return ()=>Promise.all([loadMyBinaan(), loadPengawasPendingUsers(), loadPengawasPendingCancellations()]);
-  if(p==='dataBinaan' && role==='pengawas') return ()=>(APP.pgAllDataType==='siswa' ? loadPengawasAllStudentData() : loadPengawasAllData());
-  if(p==='dashboard' && role==='admin') return ()=>Promise.all([loadAllSchools(), loadAllUsersForAdmin(), loadAdminPendingCancellations()]);
-  if(p==='persetujuan' && role==='admin') return ()=>loadAllUsersForAdmin();
-  if(p==='pengguna' && role==='admin') return ()=>loadAllUsersForAdmin();
-  if(p==='sekolah' && role==='admin') return ()=>Promise.all([loadAllSchools(), loadAllUsersForAdmin()]);
-  if(p==='dataSekolah' && role==='admin') return ()=>(APP.adminDataType==='siswa' ? loadAdminStudentData() : loadAdminData());
-  if(p==='dashboard' && role==='dinas') return ()=>loadAllSchools();
-  if(p==='jelajah' && role==='dinas') return ()=>loadAllSchools();
-  if(p==='dataSekolah' && role==='dinas') return ()=>(APP.dinasDataAllType==='siswa' ? loadDinasAllStudentData() : loadDinasAllData());
-  if(p==='info') return ()=>loadAnnouncements();
+  if(p==='dataPTK' && (role==='operator' || role==='kepala_sekolah')) return Promise.all([loadOperatorMonth(APP.opMonth), loadOperatorStudentMonth(APP.opMonth)]);
+  if(p==='riwayat' && (role==='operator' || role==='kepala_sekolah')) return loadOperatorHistory();
+  if(p==='laporan' && (role==='operator' || role==='kepala_sekolah')) return loadLaporan(APP.lbMonth || APP.opMonth);
+  if(p==='laporanSekolah' && role==='admin') return loadAllSchools().then(loadLaporanView);
+  if(p==='laporanSekolah' && role==='pengawas') return loadMyBinaan().then(loadLaporanView);
+  if(p==='verifikasi' && role==='pengawas') return Promise.all([loadPengawasMonth(), loadPengawasStudentMonth()]);
+  if(p==='persetujuan' && role==='pengawas') return loadPengawasPendingUsers();
+  if(p==='dashboard' && role==='pengawas') return Promise.all([loadMyBinaan(), loadPengawasPendingUsers(), loadPengawasPendingCancellations()]);
+  if(p==='dataBinaan' && role==='pengawas') return (APP.pgAllDataType==='siswa' ? loadPengawasAllStudentData() : loadPengawasAllData());
+  if(p==='dashboard' && role==='admin') return Promise.all([loadAllSchools(), loadAllUsersForAdmin(), loadAdminPendingCancellations()]);
+  if(p==='persetujuan' && role==='admin') return loadAllUsersForAdmin();
+  if(p==='pengguna' && role==='admin') return loadAllUsersForAdmin();
+  if(p==='sekolah' && role==='admin') return Promise.all([loadAllSchools(), loadAllUsersForAdmin()]);
+  if(p==='dataSekolah' && role==='admin') return (APP.adminDataType==='siswa' ? loadAdminStudentData() : loadAdminData());
+  if(p==='dashboard' && role==='dinas') return loadAllSchools();
+  if(p==='jelajah' && role==='dinas') return loadAllSchools();
+  if(p==='dataSekolah' && role==='dinas') return (APP.dinasDataAllType==='siswa' ? loadDinasAllStudentData() : loadDinasAllData());
+  if(p==='info') return loadAnnouncements();
   return null;
 }
 function goPage(p){
@@ -822,14 +822,14 @@ function goPage(p){
   // Data tetap bisa diperbarui manual lewat tombol "🔄 Segarkan" di pojok kanan atas.
   if(APP._loadedPages.has(p)){ render(); return; }
   APP.pageLoading = true; render();
-  loader().then(()=>{ APP._loadedPages.add(p); }).catch(e=>{ console.error('Gagal memuat halaman', p, e); }).finally(()=>{ APP.pageLoading=false; render(); });
+  loader.then(()=>{ APP._loadedPages.add(p); APP.pageLoading=false; render(); });
 }
 async function refreshCurrentPage(){
-  APP._lbPrev = null;
   const loader = pageLoader(APP.page);
   if(!loader){ return; }
   APP.pageLoading = true; render();
-  try{ await loader(); APP._loadedPages.add(APP.page); }catch(e){ console.error('Gagal memuat ulang halaman', e); }
+  await loader;
+  APP._loadedPages.add(APP.page);
   APP.pageLoading = false;
   render();
 }
@@ -2071,48 +2071,28 @@ function lbCell(e, r, school){
   return {val:(o===undefined||o===null)?'':String(o), auto:false};
 }
 
-// Data PTK bisa memuat foto/PDF (base64) yang sangat besar; laporan tidak memerlukannya, jadi hanya kolom non-berkas yang diambil
-function ptkLiteSel(jenjang){
-  const fs = APP.instruments[jenjang]||[]; if(!fs.length) return null;
-  const keys = fs.filter(f=>f.type!=='photo').map(f=>f.key).concat(['_link_id','_order']);
-  if(!keys.every(k=>/^[A-Za-z0-9_]+$/.test(k))) return null;
-  return {keys, sel:'id,period,school_id,created_at,'+keys.map(k=>'k_'+k+':data->>'+k).join(',')};
-}
-const ptkUnlite = (r,lite)=>{ if(!lite) return {id:r.id, ...r.data}; const d = {id:r.id}; lite.keys.forEach(k=>{ const v = r['k_'+k]; if(v!==null && v!==undefined) d[k]=v; }); return d; };
 async function lbFetch(school, period){
-  const t0 = performance.now(), lite = ptkLiteSel(school.jenjang);
   const pp = lbPrevPeriod(period), q = (t,pr)=>sb.from(t).select('*').eq('school_id', school.id).eq('period', pr);
-  // Data PTK: ambil tanpa kolom berkas (foto/PDF) agar cepat; bila gagal, otomatis kembali ke pengambilan lengkap
-  const ptkQ = async pr=>{
-    if(lite){ const r = await sb.from('ptk_records').select(lite.sel).eq('school_id', school.id).eq('period', pr).order('created_at');
-      if(!r.error) return (r.data||[]).map(x=>ptkUnlite(x,lite)); console.warn('Pengambilan ringan data PTK gagal, memakai cara lengkap:', r.error.message); }
-    const r2 = await sb.from('ptk_records').select('*').eq('school_id', school.id).eq('period', pr).order('created_at');
-    return (r2.data||[]).map(x=>ptkUnlite(x,null)); };
-  const cacheKey = school.id+'|'+pp;
-  const prevP = (APP._lbPrev && APP._lbPrev.key===cacheKey) ? Promise.resolve(APP._lbPrev.recs) : ptkQ(pp).then(r=>{ APP._lbPrev = {key:cacheKey, recs:r}; return r; });
-  const curP = (period===APP.opMonth && Array.isArray(APP.opRows) && APP.opRows.length && APP._loadedPages.has('dataPTK')) ? Promise.resolve(APP.opRows.map(r=>({...r}))) : ptkQ(period);
   const [a,b,c,d,e,f,g,m,pf,h] = await Promise.all([
-    curP, q('lapor_bulanan',period).maybeSingle(), q('lapor_bulanan','map').maybeSingle(),
-    q('student_counts',period), q('student_rombel',period), q('student_counts',pp), prevP,
+    q('ptk_records',period).order('created_at'), q('lapor_bulanan',period).maybeSingle(), q('lapor_bulanan','map').maybeSingle(),
+    q('student_counts',period), q('student_rombel',period), q('student_counts',pp), q('ptk_records',pp),
     q('siswa_mutasi',period).maybeSingle(), q('lapor_bulanan','profil').maybeSingle(),
     sb.from('lapor_bulanan').select('period,sd').eq('school_id', school.id).lt('period', period).order('period')
   ]);
   const base = Object.assign({}, (pf.data&&pf.data.sdp)||{});
   (h.data||[]).filter(x=>/^\d{4}-\d{2}$/.test(x.period)).forEach(x=>{ const v = (x.sd&&x.sd.v)||{}; Object.keys(v).forEach(k=>{ if(!LB_MONTHLY.test(k)) base[k] = v[k]; }); });
-  const recs = sortRowsByOrder(a);
+  const recs = sortRowsByOrder((a.data||[]).map(r=>({id:r.id, ...r.data})));
   const doc = b.data || {}, mp = c.data || {};
   const pw = (APP.approvedPengawasList||[]).find(x=>x.id===school.pengawas_id);
-  return { school, period, recs, prevRecs:g, cnt:d.data||[], rombel:e.data||[], cntPrev:f.data||[],
+  return { school, period, recs, prevRecs:(g.data||[]).map(r=>({id:r.id, ...r.data})), cnt:d.data||[], rombel:e.data||[], cntPrev:f.data||[],
            mut: m.data || {masuk:{},keluar:{}}, sdBase: base, sd:{v:Object.assign({}, base, (doc.sd&&doc.sd.v)||{})},
            ov: doc.ov||{}, sig: Object.assign({pwNama: pw?pw.name:''}, mp.sig||{}, doc.sig||{}),
-           map: mp.map || lbGuessMap(APP.instruments[school.jenjang]||[]), showMap:false, ro:false, _ms: Math.round(performance.now()-t0) };
+           map: mp.map || lbGuessMap(APP.instruments[school.jenjang]||[]), showMap:false, ro:false };
 }
 async function loadLaporan(month){
   APP.lbMonth = month || APP.lbMonth || currentMonthStr();
   const school = mySchool(); if(!school){ APP.lb = null; return; }
-  const t0 = performance.now();
   APP.lb = await lbFetch(school, APP.lbMonth);
-  console.log('[waktu] Lapor Bulanan dimuat dalam', Math.round(performance.now()-t0), 'ms');
 }
 // Admin & Pengawas: lihat laporan sekolah mana pun yang menjadi wewenangnya (hanya baca)
 async function loadLaporanView(){
@@ -2205,16 +2185,6 @@ function lbOwnV(L){
   Object.keys(base).forEach(k=>{ if(!(k in v) && !LB_MONTHLY.test(k) && base[k]!==null) own[k]=null; });
   return own;
 }
-// Status tiap isian untuk pewarnaan: auto = dari data, keep = tetap dari bulan lalu, edit = diubah bulan ini, need = perlu diisi
-function lbKeyState(k, auto){
-  const L = APP.lb; if(!L || !k) return 'need';
-  const v = L.sd.v[k], has = v!==undefined && v!==null && v!=='';
-  const b = (L.sdBase||{})[k], hasB = b!==undefined && b!==null && b!=='';
-  if(LB_MONTHLY.test(k)){ if(has) return 'edit'; return (auto!==undefined && auto!==null && String(auto)!=='') ? 'auto' : 'need'; }
-  if(!has) return 'need';
-  return (hasB && JSON.stringify(v)===JSON.stringify(b)) ? 'keep' : 'edit';
-}
-const lbCls = (k,auto)=> 'lb-in st-'+lbKeyState(k,auto);
 const lbN = x => { const v = parseFloat(String(x).replace(',','.')); return isNaN(v) ? 0 : v; };
 const lbFmt = n => n ? String(n) : '-';
 function lbPrevPeriod(p){ let [y,m] = p.split('-').map(Number); m--; if(m===0){ m=12; y--; } return y+'-'+String(m).padStart(2,'0'); }
@@ -2296,7 +2266,7 @@ function lbSdModel(school, L){
 }
 function lbSdItems(M, L, school){
   const G = lbGuruAuto(L), it = [], S = {A:'A. KEADAAN GEDUNG',B:'B. KEADAAN GURU / PEGAWAI',C:'C. ABSENSI MURID',D:'D. MOBILER'};
-  const add = (sec,lab,k,auto,unit,o)=>it.push(Object.assign({sec,lab,k,auto,unit:unit||'',v:lbV(L,k,auto)},o||{}));
+  const add = (sec,lab,k,auto,unit,o)=>it.push(Object.assign({sec,lab,k,unit:unit||'',v:lbV(L,k,auto)},o||{}));
   const calc = (sec,lab,val,unit)=>it.push({sec,lab,unit:unit||'',v:String(val)});
   add(S.A,'a. Kualitasnya','kualitas','','',{sel:['','Permanen','Semi Permanen','Darurat']});
   add(S.A,'b. Dibangun oleh / Tgl. No.','dibangun','','',{wide:1});
@@ -2313,7 +2283,7 @@ function lbSdItems(M, L, school){
 function lbSdTableHtml(M, ro){
   const n = M.cls.length;
   const cell = (c,cs)=> (c.k && !ro)
-    ? `<td${cs?` colspan="${cs}"`:''}><input class="${lbCls(c.k,'')}" style="text-align:center;min-width:34px;padding:2px 3px;" value="${esc(c.v)}" oninput="lbSdSet('${esc(c.k)}',this.value)"></td>`
+    ? `<td${cs?` colspan="${cs}"`:''}><input class="lb-in" style="text-align:center;min-width:34px;padding:2px 3px;" value="${esc(c.v)}" oninput="lbSdSet('${esc(c.k)}',this.value)"></td>`
     : `<td class="c"${cs?` colspan="${cs}"`:''}>${esc(c.v)}</td>`;
   const head = `<tr><th colspan="2" rowspan="3">KEADAAN SISWA</th><th colspan="${n*2}">KELAS</th><th colspan="3" rowspan="2">JUMLAH</th></tr>
     <tr>${M.cls.map(c=>`<th colspan="2">${esc(c.label)}</th>`).join('')}</tr><tr>${M.cls.map(()=>'<th>L</th><th>P</th>').join('')}<th>L</th><th>P</th><th>JML</th></tr>`;
@@ -2329,15 +2299,15 @@ function lbSdSideHtml(items, ro){
     if(!i.k) c = `<b>${esc(i.v)}</b>`;
     else if(ro) c = esc(i.v);
     else if(i.sel) c = `<select onchange="lbSdSet('${i.k}',this.value)">${i.sel.map(o=>`<option ${o===i.v?'selected':''}>${esc(o)}</option>`).join('')}</select>`;
-    else c = `<input class="${lbCls(i.k,i.auto)}" style="${i.wide?'min-width:150px;':'width:64px;text-align:center;'}" value="${esc(i.v)}" oninput="lbSdSet('${i.k}',this.value)">`;
+    else c = `<input class="lb-in" style="${i.wide?'min-width:150px;':'width:64px;text-align:center;'}" value="${esc(i.v)}" oninput="lbSdSet('${i.k}',this.value)">`;
     return `<tr><td style="white-space:pre-wrap;word-break:break-word;">${esc(i.lab)}</td><td>:</td><td style="min-width:${i.wide?'160':'72'}px;">${c}</td><td style="white-space:nowrap;">${esc(i.unit)}</td></tr>`; };
   return secs.map(s=>{
     if(s.t.startsWith('B.') && !ro){
-      const row = i=>`<tr><td><input class="lb-in" style="min-width:150px;" placeholder="Nama baris" value="${esc(i.mn)}" oninput="lbGuruSet(${i.gur},'n',this.value)"></td><td><input class="${lbCls(i.k,i.auto)}" style="width:56px;text-align:center;min-width:50px;" value="${esc(i.v)}" oninput="lbSdSet('${esc(i.k)}',this.value)"></td><td><input class="lb-in" style="width:52px;min-width:46px;" value="${esc(i.mu)}" oninput="lbGuruSet(${i.gur},'u',this.value)"></td><td><button class="btn btn-outline btn-sm" title="Hapus" onclick="lbGuruDel(${i.gur})">✕</button></td></tr>`;
+      const row = i=>`<tr><td><input class="lb-in" style="min-width:150px;" placeholder="Nama baris" value="${esc(i.mn)}" oninput="lbGuruSet(${i.gur},'n',this.value)"></td><td><input class="lb-in" style="width:56px;text-align:center;min-width:50px;" value="${esc(i.v)}" oninput="lbSdSet('${esc(i.k)}',this.value)"></td><td><input class="lb-in" style="width:52px;min-width:46px;" value="${esc(i.mu)}" oninput="lbGuruSet(${i.gur},'u',this.value)"></td><td><button class="btn btn-outline btn-sm" title="Hapus" onclick="lbGuruDel(${i.gur})">✕</button></td></tr>`;
       return `<div class="sec"><div class="st">${esc(s.t)}</div><p class="small-muted" style="margin:0 0 6px;">Nama, jumlah, dan satuan bisa diubah. Jumlah terisi otomatis dari Data PTK bila belum Anda ubah. Klik Simpan setelah selesai.</p><table class="kv"><tr><td class="small-muted">Nama</td><td class="small-muted">Jumlah</td><td class="small-muted">Satuan</td><td></td></tr>${s.rows.map(row).join('')}</table>
         <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap;"><button class="btn btn-teal btn-sm" onclick="lbGuruAdd()">+ Tambah Baris</button><button class="btn btn-outline btn-sm" onclick="lbGuruReset()">Kembalikan Bawaan</button></div></div>`; }
     if(s.t.startsWith('D.') && !ro){
-      const row = i=>`<tr><td style="white-space:nowrap;">${i.mob+1}.</td><td><input class="lb-in" style="min-width:130px;" placeholder="Nama mobiler" value="${esc(i.mn)}" oninput="lbMobSet(${i.mob},'n',this.value)"></td><td><input class="${lbCls(i.k,i.auto)}" style="width:56px;text-align:center;min-width:50px;" value="${esc(i.v)}" oninput="lbSdSet('${esc(i.k)}',this.value)"></td><td><input class="lb-in" style="width:52px;min-width:46px;" value="${esc(i.mu)}" oninput="lbMobSet(${i.mob},'u',this.value)"></td><td><button class="btn btn-outline btn-sm" title="Hapus" onclick="lbMobDel(${i.mob})">✕</button></td></tr>`;
+      const row = i=>`<tr><td style="white-space:nowrap;">${i.mob+1}.</td><td><input class="lb-in" style="min-width:130px;" placeholder="Nama mobiler" value="${esc(i.mn)}" oninput="lbMobSet(${i.mob},'n',this.value)"></td><td><input class="lb-in" style="width:56px;text-align:center;min-width:50px;" value="${esc(i.v)}" oninput="lbSdSet('${esc(i.k)}',this.value)"></td><td><input class="lb-in" style="width:52px;min-width:46px;" value="${esc(i.mu)}" oninput="lbMobSet(${i.mob},'u',this.value)"></td><td><button class="btn btn-outline btn-sm" title="Hapus" onclick="lbMobDel(${i.mob})">✕</button></td></tr>`;
       return `<div class="sec"><div class="st">${esc(s.t)}</div><p class="small-muted" style="margin:0 0 6px;">Nama, jumlah, dan satuan bisa diubah. Klik Simpan setelah selesai.</p><table class="kv"><tr><td></td><td class="small-muted">Nama</td><td class="small-muted">Jumlah</td><td class="small-muted">Satuan</td><td></td></tr>${s.rows.map(row).join('')}</table>
         <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap;"><button class="btn btn-teal btn-sm" onclick="lbMobAdd()">+ Tambah Mobiler</button><button class="btn btn-outline btn-sm" onclick="lbMobReset()">Kembalikan Bawaan</button></div></div>`; }
     if(s.t.startsWith('D.')){ const h = Math.ceil(s.rows.length/2);
@@ -2353,7 +2323,7 @@ function lbSdBodyHtml(school, L, ro){
     <div class="sdgrid"><div class="sdL">${lbSdTableHtml(M, ro)}</div><div class="sdR">${lbSdSideHtml(items, ro)}</div></div>
     <div class="sec" style="margin-top:10px;"><div class="st">CATATAN :</div>${ro ? `<div style="white-space:pre-wrap;min-height:40px;">${esc(L.sd.v.catatan||'')}</div>` : `<textarea class="lb-in" style="min-height:70px;background:#FFFBEF;" oninput="lbSdSet('catatan',this.value)">${esc(L.sd.v.catatan||'')}</textarea>`}</div>`;
 }
-function lbIn(L,k,auto,ro,style){ const v = lbV(L,k,auto); return ro ? esc(v) : `<input class="${lbCls(k,auto)}" style="${style||''}" value="${esc(v)}" oninput="lbSdSet('${k}',this.value)">`; }
+function lbIn(L,k,auto,ro,style){ const v = lbV(L,k,auto); return ro ? esc(v) : `<input class="lb-in" style="${style||''}" value="${esc(v)}" oninput="lbSdSet('${k}',this.value)">`; }
 
 function laporanSdPage(){
   const school = mySchool(); if(!school) return '<div class="empty">Sekolah tidak ditemukan untuk akun ini.</div>';
@@ -2364,12 +2334,7 @@ function laporanSdPage(){
       <button class="btn btn-primary btn-sm" onclick="lbPrint()">🖨️ Cetak / PDF</button>
       <button class="btn btn-outline btn-sm" onclick="lbExcel()">📥 Unduh Excel</button>
       <span id="lb-msg" class="small-muted"></span></div>
-    <div class="lb-leg">
-      <div><span class="chip" style="background:#EAF6EF;border:1px solid #6fb08f;"></span><strong>Otomatis</strong> — dari Data Siswa / Data PTK, dihitung ulang tiap bulan</div>
-      <div><span class="chip" style="background:#EAF2FB;border:1px solid #7da7d9;"></span><strong>Tetap</strong> — dilanjutkan dari bulan lalu, ubah bila berbeda</div>
-      <div><span class="chip" style="background:#FFF1DC;border:1px solid #e08a1e;"></span><strong>Diubah</strong> — Anda ubah di bulan ini (lanjut ke bulan berikutnya)</div>
-      <div><span class="chip" style="background:#FFFBEF;border:1px dashed #d9a441;"></span><strong>Perlu diisi</strong> — masih kosong</div></div>
-    <p class="small-muted" style="margin:8px 0 0;">Klik <strong>Simpan</strong> agar isian tersimpan dan warna/total terhitung ulang.</p></div>
+    <p class="small-muted" style="margin:10px 0 0;">Terisi otomatis dari <strong>Data Siswa</strong> (termasuk Siswa Masuk/Keluar) dan <strong>Data PTK</strong>. Kolom <span style="background:#FFFBEF;border:1px dashed #d9a441;padding:0 6px;">kuning</span> diisi/diubah manual. Klik <strong>Simpan</strong> agar tersimpan dan total terhitung ulang.</p></div>
   <div class="card sdpage">${lbSdBodyHtml(school, L, false)}</div>`;
 }
 function lbPrint(){
@@ -2551,9 +2516,8 @@ async function loadOperatorMonth(month){
   APP.opMonth = month;
   const school = mySchool();
   if(!school) return;
-  const [{data:status},{data:rows}] = await Promise.all([
-    sb.from('submission_status').select('*').eq('school_id', school.id).eq('period', month).maybeSingle(),
-    sb.from('ptk_records').select('*').eq('school_id', school.id).eq('period', month).order('created_at')]);
+  const {data:status} = await sb.from('submission_status').select('*').eq('school_id', school.id).eq('period', month).maybeSingle();
+  const {data:rows} = await sb.from('ptk_records').select('*').eq('school_id', school.id).eq('period', month).order('created_at');
   APP.opStatus = status || {status:'draft'};
   const mapped = (rows||[]).map(r=>({id:r.id, ...r.data}));
   APP.opRows = sortRowsByOrder(mapped);
@@ -2563,13 +2527,16 @@ async function loadOperatorMonth(month){
   }
 }
 
-function monthMinusN(fromMonth, n){ let [y,m] = fromMonth.split('-').map(Number); m -= n; while(m<=0){ m+=12; y-=1; } return y+'-'+String(m).padStart(2,'0'); }
 async function findPreviousMonthData(schoolId, fromMonth){
-  const {data:last} = await sb.from('ptk_records').select('period').eq('school_id', schoolId).lt('period', fromMonth).gte('period', monthMinusN(fromMonth,12)).order('period',{ascending:false}).limit(1);
-  if(!last || last.length===0) return null;
-  const period = last[0].period;
-  const {data:rows} = await sb.from('ptk_records').select('*').eq('school_id', schoolId).eq('period', period).order('created_at');
-  return (rows && rows.length>0) ? {period, rows: rows.map(r=>r.data)} : null;
+  let [y,m] = fromMonth.split('-').map(Number);
+  for(let i=0;i<12;i++){
+    m -= 1;
+    if(m===0){ m=12; y-=1; }
+    const period = y+'-'+String(m).padStart(2,'0');
+    const {data:rows} = await sb.from('ptk_records').select('*').eq('school_id', schoolId).eq('period', period).order('created_at');
+    if(rows && rows.length>0){ return {period, rows: rows.map(r=>r.data)}; }
+  }
+  return null;
 }
 
 async function operatorApplyCarryForward(){
@@ -2930,17 +2897,17 @@ function operatorStudentSection(school){
 
 async function opChangeMonth(v){
   APP.editingPtkRowId = null; APP.opSaveMsg = '';
-  await Promise.all([loadOperatorMonth(v), loadOperatorStudentMonth(v)]);
+  await loadOperatorMonth(v);
+  await loadOperatorStudentMonth(v);
   render();
 }
 async function loadOperatorStudentMonth(month){
   const school = mySchool();
   if(!school) return;
-  const [{data:status},{data:counts},{data:rombel},{data:mut}] = await Promise.all([
-    sb.from('student_submission_status').select('*').eq('school_id', school.id).eq('period', month).maybeSingle(),
-    sb.from('student_counts').select('*').eq('school_id', school.id).eq('period', month),
-    sb.from('student_rombel').select('*').eq('school_id', school.id).eq('period', month),
-    sb.from('siswa_mutasi').select('*').eq('school_id', school.id).eq('period', month).maybeSingle()]);
+  const {data:status} = await sb.from('student_submission_status').select('*').eq('school_id', school.id).eq('period', month).maybeSingle();
+  const {data:counts} = await sb.from('student_counts').select('*').eq('school_id', school.id).eq('period', month);
+  const {data:rombel} = await sb.from('student_rombel').select('*').eq('school_id', school.id).eq('period', month);
+  const {data:mut} = await sb.from('siswa_mutasi').select('*').eq('school_id', school.id).eq('period', month).maybeSingle();
   APP.opMut = mut || {masuk:{},keluar:{}};
   APP.opStuStatus = status || {status:'draft'};
   APP.opStuCounts = {};
@@ -2953,17 +2920,18 @@ async function loadOperatorStudentMonth(month){
   }
 }
 async function findPreviousStudentMonthData(schoolId, fromMonth){
-  const min = monthMinusN(fromMonth,12);
-  const [c1,c2] = await Promise.all([
-    sb.from('student_counts').select('period').eq('school_id', schoolId).lt('period', fromMonth).gte('period', min).order('period',{ascending:false}).limit(1),
-    sb.from('student_rombel').select('period').eq('school_id', schoolId).lt('period', fromMonth).gte('period', min).order('period',{ascending:false}).limit(1)]);
-  const ps = [c1.data&&c1.data[0]&&c1.data[0].period, c2.data&&c2.data[0]&&c2.data[0].period].filter(Boolean).sort();
-  if(!ps.length) return null;
-  const period = ps[ps.length-1];
-  const [{data:counts},{data:rombel}] = await Promise.all([
-    sb.from('student_counts').select('*').eq('school_id', schoolId).eq('period', period),
-    sb.from('student_rombel').select('*').eq('school_id', schoolId).eq('period', period)]);
-  return {period, counts: counts||[], rombel: rombel||[]};
+  let [y,m] = fromMonth.split('-').map(Number);
+  for(let i=0;i<12;i++){
+    m -= 1;
+    if(m===0){ m=12; y-=1; }
+    const period = y+'-'+String(m).padStart(2,'0');
+    const {data:counts} = await sb.from('student_counts').select('*').eq('school_id', schoolId).eq('period', period);
+    const {data:rombel} = await sb.from('student_rombel').select('*').eq('school_id', schoolId).eq('period', period);
+    if((counts && counts.length>0) || (rombel && rombel.length>0)){
+      return {period, counts: counts||[], rombel: rombel||[]};
+    }
+  }
+  return null;
 }
 async function operatorApplyStudentCarryForward(){
   if(!APP.opStuCarryForward) return;
