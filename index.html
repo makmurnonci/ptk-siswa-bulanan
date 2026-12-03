@@ -2232,7 +2232,7 @@ async function lbFetch(school, period){
   return { school, period, recs, prevRecs:g, cnt:d.data||[], rombel:e.data||[], cntPrev:f.data||[],
            mut: m.data || {masuk:{},keluar:{}}, sdBase: base, sd:{v:Object.assign({}, base, (doc.sd&&doc.sd.v)||{})},
            ov: doc.ov||{}, sig: Object.assign({pwNama: pw?pw.name:''}, mp.sig||{}, doc.sig||{}),
-           map: mp.map || lbGuessMap(APP.instruments[school.jenjang]||[]), showMap:false, ro:false, _ms: Math.round(performance.now()-t0) };
+           map: mp.map || lbGuessMap(APP.instruments[school.jenjang]||[]), ro:false, _ms: Math.round(performance.now()-t0) };
 }
 async function loadLaporan(month){
   APP.lbMonth = month || APP.lbMonth || currentMonthStr();
@@ -2304,9 +2304,6 @@ function lbSetOv(rid, k, v){
   }
 }
 function lbSetSig(k, v){ APP.lb.sig[k] = v; }
-function lbSetMap(k, i, v){ const m = APP.lb.map; (m[k] = m[k]||['',''])[i] = v; render(); }
-function lbToggleMap(){ APP.lb.showMap = !APP.lb.showMap; render(); }
-function lbResetMap(){ if(!confirm('Kembalikan pemetaan kolom ke tebakan otomatis?')) return; APP.lb.map = lbGuessMap(APP.instruments[mySchool().jenjang]||[]); render(); }
 async function lbSave(){
   const school = mySchool(), L = APP.lb, msg = document.getElementById('lb-msg');
   if(msg) msg.textContent = 'Menyimpan…';
@@ -2658,15 +2655,6 @@ function laporanGuruPage(){
   if(!school) return '<div class="empty">Sekolah tidak ditemukan untuk akun ini.</div>';
   const L = APP.lb; if(!L) return '<div class="empty">Memuat…</div>';
   const fields = (APP.instruments[school.jenjang]||[]).filter(f=>f.type!=='photo');
-  const opts = sel => '<option value="">— kosong (isi manual) —</option>' + fields.map(f=>`<option value="${esc(f.key)}" ${f.key===sel?'selected':''}>${esc(f.label)}</option>`).join('');
-  const mapUi = !L.showMap ? '' : `<div class="card" style="background:#FBFAF6;"><h3 style="margin-top:0;">Pemetaan Kolom</h3>
-    <p class="small-muted">Pilih kolom data PTK yang mengisi tiap kolom laporan. Kolom yang tidak dipetakan (atau datanya kosong) bisa Anda isi manual di tabel. Klik <strong>Simpan</strong> setelah selesai.</p>
-    <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:10px;">${LB.filter(e=>e.p).map(e=>{
-      const m = L.map[e.k]||['',''];
-      return `<div><label class="small-muted" style="display:block;font-weight:600;">${esc(e.h)}${e.t==='th'||e.t==='bl'?' ('+(e.k.startsWith('mg')?'Gol.':'Seluruhnya')+')':''}</label>
-      <select style="width:100%;" onchange="lbSetMap('${e.k}',0,this.value)">${opts(m[0])}</select>
-      ${e.p2?`<select style="width:100%;margin-top:4px;" onchange="lbSetMap('${e.k}',1,this.value)">${opts(m[1])}</select>`:''}</div>`; }).join('')}</div>
-    <button class="btn btn-outline btn-sm" style="margin-top:10px;" onclick="lbResetMap()">Kembalikan tebakan otomatis</button></div>`;
   const body = L.recs.length===0
     ? `<tr><td colspan="23" class="small-muted" style="padding:18px;text-align:center;">Belum ada data PTK untuk ${esc(monthLabel(L.period))}. Isi dulu di menu <strong>Input Data Bulan Ini</strong>.</td></tr>`
     : L.recs.map((r,i)=>`<tr><td>${i+1}</td>${LB.map(e=>{
@@ -2679,13 +2667,11 @@ function laporanGuruPage(){
   return `<div class="card">
     <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:end;">
       <div><label class="small-muted" style="display:block;font-weight:600;">Bulan laporan</label><input type="month" value="${esc(L.period)}" onchange="lbChangeMonth(this.value)"></div>
-      <button class="btn btn-outline btn-sm" onclick="lbToggleMap()">⚙️ Pemetaan Kolom</button>
       <button class="btn btn-primary btn-sm" onclick="lbSave()">💾 Simpan</button>
       <button class="btn btn-primary btn-sm" onclick="lbPrint()">🖨️ Cetak / PDF</button>
       <button class="btn btn-outline btn-sm" onclick="lbWord()">📄 Unduh Word</button>
       <span id="lb-msg" class="small-muted"></span></div>
     <p class="small-muted" style="margin:10px 0 0;">Kolom terisi otomatis dari Data PTK bulan ini. Kolom bertanda <span style="background:#FFFBEF;border:1px dashed #d9a441;padding:0 6px;">kuning</span> masih kosong dan bisa Anda lengkapi langsung. Klik <strong>Simpan</strong> agar isian tidak hilang.</p></div>
-  ${mapUi}
   <div class="card"><h3 style="margin-top:0;">E. KEADAAN GURU — ${esc(school.name)} — ${esc(monthLabel(L.period).toUpperCase())}</h3>
     <div class="table-scroll"><table class="lb-tbl"><thead>${LB_HEAD}</thead><tbody>${body}</tbody></table></div></div>
   <div class="card"><h3 style="margin-top:0;">Tanda Tangan (untuk cetakan)</h3>
