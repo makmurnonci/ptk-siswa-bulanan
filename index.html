@@ -488,7 +488,7 @@ async function fetchMyProfile(){
 async function afterLoginLoad(){
   if(APP.user.role==='operator' || APP.user.role==='kepala_sekolah'){
     await loadMySchool();
-    if(APP.mySchoolObj){ await loadOperatorMonth(APP.opMonth); await loadOperatorStudentMonth(APP.opMonth); }
+    if(APP.mySchoolObj){ await Promise.all([loadOperatorMonth(APP.opMonth), loadOperatorStudentMonth(APP.opMonth)]); }
   }
   if(APP.user.role==='admin'){
     await loadAllSchools();
@@ -2073,8 +2073,17 @@ function lbCell(e, r, school){
   return {val:(o===undefined||o===null)?'':String(o), auto:false};
 }
 
+// Data PTK bisa memuat foto/PDF (base64) yang sangat besar; laporan tidak memerlukannya, jadi hanya kolom non-berkas yang diambil
+function ptkLiteSel(jenjang){
+  const fs = APP.instruments[jenjang]||[]; if(!fs.length) return null;
+  const keys = fs.filter(f=>f.type!=='photo').map(f=>f.key).concat(['_link_id','_order']);
+  if(!keys.every(k=>/^[A-Za-z0-9_]+$/.test(k))) return null;
+  return {keys, sel:'id,period,school_id,created_at,'+keys.map(k=>'k_'+k+':data->>'+k).join(',')};
+}
+const ptkUnlite = (r,lite)=>{ if(!lite) return {id:r.id, ...r.data}; const d = {id:r.id}; lite.keys.forEach(k=>{ const v = r['k_'+k]; if(v!==null && v!==undefined) d[k]=v; }); return d; };
 async function lbFetch(school, period){
-  const pp = lbPrevPeriod(period), q = (t,pr)=>sb.from(t).select('*').eq('school_id', school.id).eq('period', pr);
+  const lite = ptkLiteSel(school.jenjang);
+  const pp = lbPrevPeriod(period), q = (t,pr)=>sb.from(t).select(t==='ptk_records' && lite ? lite.sel : '*').eq('school_id', school.id).eq('period', pr);
   const [a,b,c,d,e,f,g,m,pf,h] = await Promise.all([
     q('ptk_records',period).order('created_at'), q('lapor_bulanan',period).maybeSingle(), q('lapor_bulanan','map').maybeSingle(),
     q('student_counts',period), q('student_rombel',period), q('student_counts',pp), q('ptk_records',pp),
@@ -2083,10 +2092,10 @@ async function lbFetch(school, period){
   ]);
   const base = Object.assign({}, (pf.data&&pf.data.sdp)||{});
   (h.data||[]).filter(x=>/^\d{4}-\d{2}$/.test(x.period)).forEach(x=>{ const v = (x.sd&&x.sd.v)||{}; Object.keys(v).forEach(k=>{ if(!LB_MONTHLY.test(k)) base[k] = v[k]; }); });
-  const recs = sortRowsByOrder((a.data||[]).map(r=>({id:r.id, ...r.data})));
+  const recs = sortRowsByOrder((a.data||[]).map(r=>ptkUnlite(r,lite)));
   const doc = b.data || {}, mp = c.data || {};
   const pw = (APP.approvedPengawasList||[]).find(x=>x.id===school.pengawas_id);
-  return { school, period, recs, prevRecs:(g.data||[]).map(r=>({id:r.id, ...r.data})), cnt:d.data||[], rombel:e.data||[], cntPrev:f.data||[],
+  return { school, period, recs, prevRecs:(g.data||[]).map(r=>ptkUnlite(r,lite)), cnt:d.data||[], rombel:e.data||[], cntPrev:f.data||[],
            mut: m.data || {masuk:{},keluar:{}}, sdBase: base, sd:{v:Object.assign({}, base, (doc.sd&&doc.sd.v)||{})},
            ov: doc.ov||{}, sig: Object.assign({pwNama: pw?pw.name:''}, mp.sig||{}, doc.sig||{}),
            map: mp.map || lbGuessMap(APP.instruments[school.jenjang]||[]), showMap:false, ro:false };
@@ -2533,8 +2542,9 @@ async function loadOperatorMonth(month){
   APP.opMonth = month;
   const school = mySchool();
   if(!school) return;
-  const {data:status} = await sb.from('submission_status').select('*').eq('school_id', school.id).eq('period', month).maybeSingle();
-  const {data:rows} = await sb.from('ptk_records').select('*').eq('school_id', school.id).eq('period', month).order('created_at');
+  const [{data:status},{data:rows}] = await Promise.all([
+    sb.from('submission_status').select('*').eq('school_id', school.id).eq('period', month).maybeSingle(),
+    sb.from('ptk_records').select('*').eq('school_id', school.id).eq('period', month).order('created_at')]);
   APP.opStatus = status || {status:'draft'};
   const mapped = (rows||[]).map(r=>({id:r.id, ...r.data}));
   APP.opRows = sortRowsByOrder(mapped);
@@ -2544,16 +2554,13 @@ async function loadOperatorMonth(month){
   }
 }
 
+function monthMinusN(fromMonth, n){ let [y,m] = fromMonth.split('-').map(Number); m -= n; while(m<=0){ m+=12; y-=1; } return y+'-'+String(m).padStart(2,'0'); }
 async function findPreviousMonthData(schoolId, fromMonth){
-  let [y,m] = fromMonth.split('-').map(Number);
-  for(let i=0;i<12;i++){
-    m -= 1;
-    if(m===0){ m=12; y-=1; }
-    const period = y+'-'+String(m).padStart(2,'0');
-    const {data:rows} = await sb.from('ptk_records').select('*').eq('school_id', schoolId).eq('period', period).order('created_at');
-    if(rows && rows.length>0){ return {period, rows: rows.map(r=>r.data)}; }
-  }
-  return null;
+  const {data:last} = await sb.from('ptk_records').select('period').eq('school_id', schoolId).lt('period', fromMonth).gte('period', monthMinusN(fromMonth,12)).order('period',{ascending:false}).limit(1);
+  if(!last || last.length===0) return null;
+  const period = last[0].period;
+  const {data:rows} = await sb.from('ptk_records').select('*').eq('school_id', schoolId).eq('period', period).order('created_at');
+  return (rows && rows.length>0) ? {period, rows: rows.map(r=>r.data)} : null;
 }
 
 async function operatorApplyCarryForward(){
@@ -2914,17 +2921,17 @@ function operatorStudentSection(school){
 
 async function opChangeMonth(v){
   APP.editingPtkRowId = null; APP.opSaveMsg = '';
-  await loadOperatorMonth(v);
-  await loadOperatorStudentMonth(v);
+  await Promise.all([loadOperatorMonth(v), loadOperatorStudentMonth(v)]);
   render();
 }
 async function loadOperatorStudentMonth(month){
   const school = mySchool();
   if(!school) return;
-  const {data:status} = await sb.from('student_submission_status').select('*').eq('school_id', school.id).eq('period', month).maybeSingle();
-  const {data:counts} = await sb.from('student_counts').select('*').eq('school_id', school.id).eq('period', month);
-  const {data:rombel} = await sb.from('student_rombel').select('*').eq('school_id', school.id).eq('period', month);
-  const {data:mut} = await sb.from('siswa_mutasi').select('*').eq('school_id', school.id).eq('period', month).maybeSingle();
+  const [{data:status},{data:counts},{data:rombel},{data:mut}] = await Promise.all([
+    sb.from('student_submission_status').select('*').eq('school_id', school.id).eq('period', month).maybeSingle(),
+    sb.from('student_counts').select('*').eq('school_id', school.id).eq('period', month),
+    sb.from('student_rombel').select('*').eq('school_id', school.id).eq('period', month),
+    sb.from('siswa_mutasi').select('*').eq('school_id', school.id).eq('period', month).maybeSingle()]);
   APP.opMut = mut || {masuk:{},keluar:{}};
   APP.opStuStatus = status || {status:'draft'};
   APP.opStuCounts = {};
@@ -2937,18 +2944,17 @@ async function loadOperatorStudentMonth(month){
   }
 }
 async function findPreviousStudentMonthData(schoolId, fromMonth){
-  let [y,m] = fromMonth.split('-').map(Number);
-  for(let i=0;i<12;i++){
-    m -= 1;
-    if(m===0){ m=12; y-=1; }
-    const period = y+'-'+String(m).padStart(2,'0');
-    const {data:counts} = await sb.from('student_counts').select('*').eq('school_id', schoolId).eq('period', period);
-    const {data:rombel} = await sb.from('student_rombel').select('*').eq('school_id', schoolId).eq('period', period);
-    if((counts && counts.length>0) || (rombel && rombel.length>0)){
-      return {period, counts: counts||[], rombel: rombel||[]};
-    }
-  }
-  return null;
+  const min = monthMinusN(fromMonth,12);
+  const [c1,c2] = await Promise.all([
+    sb.from('student_counts').select('period').eq('school_id', schoolId).lt('period', fromMonth).gte('period', min).order('period',{ascending:false}).limit(1),
+    sb.from('student_rombel').select('period').eq('school_id', schoolId).lt('period', fromMonth).gte('period', min).order('period',{ascending:false}).limit(1)]);
+  const ps = [c1.data&&c1.data[0]&&c1.data[0].period, c2.data&&c2.data[0]&&c2.data[0].period].filter(Boolean).sort();
+  if(!ps.length) return null;
+  const period = ps[ps.length-1];
+  const [{data:counts},{data:rombel}] = await Promise.all([
+    sb.from('student_counts').select('*').eq('school_id', schoolId).eq('period', period),
+    sb.from('student_rombel').select('*').eq('school_id', schoolId).eq('period', period)]);
+  return {period, counts: counts||[], rombel: rombel||[]};
 }
 async function operatorApplyStudentCarryForward(){
   if(!APP.opStuCarryForward) return;
