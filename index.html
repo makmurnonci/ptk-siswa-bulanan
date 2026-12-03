@@ -87,6 +87,12 @@
   .topbar h2{font-size:19px;}
   .topbar .sub{color:var(--muted); font-size:12.5px; margin-top:2px;}
   .content{padding:24px 28px 60px; flex:1;}
+  .lb-in{width:100%;min-width:64px;padding:4px 6px;border:1px dashed #d9a441;background:#FFFBEF;border-radius:4px;font-size:12px;box-sizing:border-box}
+  .sdgrid{display:flex;gap:16px;align-items:flex-start;flex-wrap:wrap;margin-top:10px} .sdL{flex:2 1 560px;min-width:0} .sdR{flex:1 1 300px;min-width:260px}
+  .kv td{padding:2px 4px;vertical-align:middle;font-size:13px} .sec .st{font-weight:700;color:var(--navy-dark);margin:10px 0 3px} .two{display:flex;gap:14px;flex-wrap:wrap}
+  .sd-tbl td.c{text-align:center}
+  .lb-tbl th,.lb-tbl td{font-size:12px;white-space:pre-line;vertical-align:top;padding:5px 6px}
+  .lb-tbl th{text-align:center;vertical-align:middle}
   .card{background:var(--surface); border:1px solid var(--border); border-radius:12px; padding:20px; margin-bottom:18px;}
   .card h3{font-size:15px; margin-bottom:2px;}
   .grid{display:grid; gap:14px;}
@@ -741,9 +747,9 @@ function renderRegisterForm(){
    SHELL
    ========================================================================= */
 function navItemsFor(role){
-  if(role==='admin') return [['dashboard','Ringkasan'],['persetujuan','Persetujuan Pendaftaran'],['pengguna','Kelola Pengguna &amp; Admin'],['sekolah','Sekolah &amp; Pengawas'],['instrumen','Kelola Instrumen PTK'],['instrumenSiswa','Kelola Instrumen Siswa'],['dataSekolah','Data Semua Sekolah'],['ekspor','Pusat Ekspor Data'],['info','Ruang Info']];
-  if(role==='operator' || role==='kepala_sekolah') return [['dashboard','Ringkasan'],['dataPTK','Input Data Bulan Ini'],['riwayat','Riwayat Bulanan'],['info','Ruang Info']];
-  if(role==='pengawas') return [['dashboard','Sekolah Binaan'],['persetujuan','Persetujuan Pendaftaran'],['verifikasi','Verifikasi Data'],['dataBinaan','Data Sekolah Binaan'],['info','Ruang Info']];
+  if(role==='admin') return [['dashboard','Ringkasan'],['persetujuan','Persetujuan Pendaftaran'],['pengguna','Kelola Pengguna &amp; Admin'],['sekolah','Sekolah &amp; Pengawas'],['instrumen','Kelola Instrumen PTK'],['instrumenSiswa','Kelola Instrumen Siswa'],['dataSekolah','Data Semua Sekolah'],['ekspor','Pusat Ekspor Data'],['laporanSekolah','Laporan Bulanan'],['info','Ruang Info']];
+  if(role==='operator' || role==='kepala_sekolah') return [['dashboard','Ringkasan'],['dataPTK','Input Data Bulan Ini'],['riwayat','Riwayat Bulanan'],['laporan','Laporan Bulanan'],['info','Ruang Info']];
+  if(role==='pengawas') return [['dashboard','Sekolah Binaan'],['persetujuan','Persetujuan Pendaftaran'],['verifikasi','Verifikasi Data'],['dataBinaan','Data Sekolah Binaan'],['laporanSekolah','Laporan Bulanan'],['info','Ruang Info']];
   if(role==='dinas') return [['dashboard','Ringkasan'],['dataSekolah','Data Semua Sekolah'],['jelajah','Jelajahi Data'],['info','Ruang Info']];
   return [];
 }
@@ -769,7 +775,7 @@ function renderShell(){
 }
 
 function pageTitle(){
-  const map = { dashboard: APP.user.role==='pengawas' ? 'Sekolah Binaan' : 'Ringkasan', persetujuan: APP.user.role==='pengawas' ? 'Persetujuan Pendaftaran Sekolah Binaan' : 'Persetujuan Pendaftaran (Operator & Kepala Sekolah)', pengguna:'Kelola Pengguna & Admin', sekolah:'Sekolah & Penugasan Pengawas', instrumen:'Kelola Instrumen Data PTK', instrumenSiswa:'Kelola Instrumen Data Siswa', dataSekolah:'Data Semua Sekolah', ekspor:'Pusat Ekspor Data', dataPTK:'Input Data Bulan Ini', riwayat:'Riwayat Bulanan', verifikasi:'Verifikasi Data Sekolah Binaan', dataBinaan:'Data Semua Sekolah Binaan', jelajah:'Jelajahi Data', info:'Ruang Info' };
+  const map = { laporan:'Laporan Bulanan Keadaan Guru', laporanSekolah:'Laporan Bulanan Keadaan Guru', dashboard: APP.user.role==='pengawas' ? 'Sekolah Binaan' : 'Ringkasan', persetujuan: APP.user.role==='pengawas' ? 'Persetujuan Pendaftaran Sekolah Binaan' : 'Persetujuan Pendaftaran (Operator & Kepala Sekolah)', pengguna:'Kelola Pengguna & Admin', sekolah:'Sekolah & Penugasan Pengawas', instrumen:'Kelola Instrumen Data PTK', instrumenSiswa:'Kelola Instrumen Data Siswa', dataSekolah:'Data Semua Sekolah', ekspor:'Pusat Ekspor Data', dataPTK:'Input Data Bulan Ini', riwayat:'Riwayat Bulanan', verifikasi:'Verifikasi Data Sekolah Binaan', dataBinaan:'Data Semua Sekolah Binaan', jelajah:'Jelajahi Data', info:'Ruang Info' };
   return map[APP.page] || 'Portal Data PTK';
 }
 function pageSub(){
@@ -789,6 +795,9 @@ function pageLoader(p){
   const role = APP.user.role;
   if(p==='dataPTK' && (role==='operator' || role==='kepala_sekolah')) return Promise.all([loadOperatorMonth(APP.opMonth), loadOperatorStudentMonth(APP.opMonth)]);
   if(p==='riwayat' && (role==='operator' || role==='kepala_sekolah')) return loadOperatorHistory();
+  if(p==='laporan' && (role==='operator' || role==='kepala_sekolah')) return loadLaporan(APP.lbMonth || APP.opMonth);
+  if(p==='laporanSekolah' && role==='admin') return loadAllSchools().then(loadLaporanView);
+  if(p==='laporanSekolah' && role==='pengawas') return loadMyBinaan().then(loadLaporanView);
   if(p==='verifikasi' && role==='pengawas') return Promise.all([loadPengawasMonth(), loadPengawasStudentMonth()]);
   if(p==='persetujuan' && role==='pengawas') return loadPengawasPendingUsers();
   if(p==='dashboard' && role==='pengawas') return Promise.all([loadMyBinaan(), loadPengawasPendingUsers(), loadPengawasPendingCancellations()]);
@@ -840,17 +849,20 @@ function renderPage(){
     if(APP.page==='instrumenSiswa') return adminStudentInstrumentPage();
     if(APP.page==='dataSekolah') return adminDataPage();
     if(APP.page==='ekspor') return adminExportPage();
+    if(APP.page==='laporanSekolah') return laporanViewPage();
   }
   if(r==='operator' || r==='kepala_sekolah'){
     if(APP.page==='dashboard') return operatorDashboard();
     if(APP.page==='dataPTK') return operatorDataPage();
     if(APP.page==='riwayat') return operatorHistoryPage();
+    if(APP.page==='laporan') return laporanPage();
   }
   if(r==='pengawas'){
     if(APP.page==='dashboard') return pengawasSchoolsPage();
     if(APP.page==='persetujuan') return pengawasApprovalPage();
     if(APP.page==='verifikasi') return pengawasVerifyPage();
     if(APP.page==='dataBinaan') return pengawasAllDataPage();
+    if(APP.page==='laporanSekolah') return laporanViewPage();
   }
   if(r==='dinas'){
     if(APP.page==='dashboard') return dinasDashboard();
@@ -1967,6 +1979,434 @@ async function deleteAnnouncement(id){
 /* =========================================================================
    OPERATOR SEKOLAH
    ========================================================================= */
+/* ===== LAPORAN BULANAN: E. KEADAAN GURU (terisi otomatis dari data PTK) ===== */
+// k: kunci, h: judul kolom, t: jenis, p: pola nama kolom PTK (sumber 1), p2: sumber 2 (opsional)
+const LB = [
+ {k:'nama',h:'Nama / NIP',t:'nama',p:/^nama|nama (lengkap|guru|ptk)/i,p2:/nip/i},
+ {k:'jk',h:'JK',t:'jk',p:/jenis kelamin|^jk\b|l\/p/i},
+ {k:'agama',h:'Agama',t:'txt',p:/agama/i},
+ {k:'kawin',h:'Status Kawin',t:'txt',p:/kawin|perkawinan|status keluarga/i},
+ {k:'ttl',h:'Tempat, Tgl. Lahir',t:'ttl',p:/tempat.*lahir|tmp.*lahir|^ttl/i,p2:/tanggal.*lahir|tgl.*lahir/i},
+ {k:'jabatan',h:'Jabatan',t:'txt',p:/jabatan|tugas/i},
+ {k:'ijazah',h:'Ijazah Tertinggi / Tahun',t:'ijazah',p:/ijazah|pendidikan/i,p2:/(tahun|th).*(lulus|ijazah)/i},
+ {k:'status',h:'Status',t:'txt',p:/kepegawaian|status (pegawai|ptk|guru)|^status$/i},
+ {k:'gol',h:'Gol. dan Masa Berlakunya',t:'gol',p:/golongan|pangkat|^gol/i,p2:/tmt.*(gol|pangkat)|masa berlaku/i},
+ {k:'gaji',h:'Gaji Pokok',t:'txt',p:/gaji/i},
+ {k:'sk',h:'Tgl, No. & SK Pengangkatan',t:'txt',p:/sk.*(angkat|cpns|pertama)|(no|nomor|tgl).*sk/i},
+ {k:'mgTH',h:'TH',t:'th',p:/masa kerja.*gol/i},
+ {k:'mgBL',h:'BL',t:'bl',p:/masa kerja.*gol/i},
+ {k:'msTH',h:'TH',t:'th',p:/masa kerja.*(seluruh|total|keseluruhan)|^masa kerja$/i},
+ {k:'msBL',h:'BL',t:'bl',p:/masa kerja.*(seluruh|total|keseluruhan)|^masa kerja$/i},
+ {k:'guru',h:'Sebagai Guru',t:'date',p:/(sebagai|mulai|tmt|awal).*guru/i},
+ {k:'daerah',h:'Di Daerah Ini',t:'date',p:/daerah|kota|kabupaten/i},
+ {k:'sekolah',h:'Di Sek. Ini',t:'date',p:/(di )?sek(olah)?.*ini|tmt.*(sekolah|tugas)/i},
+ {k:'sakit',h:'Sakit',t:'num',p:/sakit/i},
+ {k:'izin',h:'Izin',t:'num',p:/izin/i},
+ {k:'alpa',h:'Alpa',t:'num',p:/alpa|alpha/i},
+ {k:'jumlah',h:'Jumlah',t:'sum'},
+ {k:'ket',h:'KET',t:'txt',p:/^ket|keterangan/i}
+];
+function lbGuessMap(fields){
+  const ok = fields.filter(f=>f.type!=='photo'), m = {};
+  LB.forEach(e=>{
+    if(!e.p) return;
+    const a = ok.find(f=>e.p.test(f.label||'')), b = e.p2 ? ok.find(f=>f!==a && e.p2.test(f.label||'')) : null;
+    // kolom tenure/tanggal: utamakan tipe yang sesuai
+    const pick = (e.t==='th'||e.t==='bl') ? (ok.find(f=>f.type==='tenure' && e.p.test(f.label||'')) || a) : a;
+    m[e.k] = [pick?pick.key:'', b?b.key:''];
+  });
+  return m;
+}
+const LB_BLN = ['JANUARI','FEBRUARI','MARET','APRIL','MEI','JUNI','JULI','AGUSTUS','SEPTEMBER','OKTOBER','NOVEMBER','DESEMBER'];
+function lbDate(v, long){
+  const iso = v ? parseFlexibleDate(v) : null; if(!iso) return v ? String(v) : '';
+  const [y,m,d] = iso.split('-');
+  return long ? d+' '+LB_BLN[+m-1]+' '+y : d+'/'+m+'/'+y;
+}
+function lbRaw(f, r, period, long){
+  if(!f) return '';
+  if(f.type==='tenure') return computeMasaKerja(r[(f.options||[])[0]], period) || '';
+  if(f.type==='date') return lbDate(r[f.key], long);
+  const v = r[f.key]; if(v===undefined || v===null || v==='') return '';
+  if(f.type==='currency') return Number(v).toLocaleString('id-ID');
+  return String(v).trim();
+}
+function lbAuto(e, r, period, fields, map){
+  const [ka,kb] = map[e.k] || [], fa = fields.find(f=>f.key===ka), fb = fields.find(f=>f.key===kb);
+  const a = lbRaw(fa, r, period, e.t==='ttl'||e.t==='gol'), b = lbRaw(fb, r, period, true);
+  switch(e.t){
+    case 'nama': return a ? a+(b?'\n'+b:'') : '';
+    case 'ttl': return a&&b ? a+',\n'+b : (a||b);
+    case 'ijazah': return a+(b?' / '+b:'');
+    case 'gol': return a+(b?'\n'+b:'');
+    case 'jk': return /^(l|laki)/i.test(a) ? 'L' : /^(p|perempuan)/i.test(a) ? 'P' : a;
+    case 'th': case 'bl': {
+      const s = fa && fa.type==='date' ? computeMasaKerja(r[fa.key], period) : a;
+      const m = String(s).match(e.t==='th' ? /(\d+)\s*tahun/ : /(\d+)\s*bulan/); return m ? m[1] : '';
+    }
+    default: return a;
+  }
+}
+// nilai efektif sel = isi otomatis dari data PTK; bila kosong, pakai isian manual operator
+function lbCell(e, r, school){
+  const L = APP.lb, fields = APP.instruments[school.jenjang]||[];
+  if(e.t==='sum'){
+    const n = ['sakit','izin','alpa'].reduce((s,k)=> s + (parseFloat(lbCell(LB.find(x=>x.k===k), r, school).val)||0), 0);
+    return {val:String(n), auto:true};
+  }
+  const auto = lbAuto(e, r, L.period, fields, L.map);
+  if(auto!=='') return {val:auto, auto:true};
+  const o = (L.ov[r.id]||{})[e.k];
+  return {val:(o===undefined||o===null)?'':String(o), auto:false};
+}
+
+async function lbFetch(school, period){
+  const pp = lbPrevPeriod(period), q = (t,pr)=>sb.from(t).select('*').eq('school_id', school.id).eq('period', pr);
+  const [a,b,c,d,e,f,g,m,pf] = await Promise.all([
+    q('ptk_records',period).order('created_at'), q('lapor_bulanan',period).maybeSingle(), q('lapor_bulanan','map').maybeSingle(),
+    q('student_counts',period), q('student_rombel',period), q('student_counts',pp), q('ptk_records',pp),
+    q('siswa_mutasi',period).maybeSingle(), q('lapor_bulanan','profil').maybeSingle()
+  ]);
+  const recs = sortRowsByOrder((a.data||[]).map(r=>({id:r.id, ...r.data})));
+  const doc = b.data || {}, mp = c.data || {};
+  const pw = (APP.approvedPengawasList||[]).find(x=>x.id===school.pengawas_id);
+  return { school, period, recs, prevRecs:(g.data||[]).map(r=>({id:r.id, ...r.data})), cnt:d.data||[], rombel:e.data||[], cntPrev:f.data||[],
+           mut: m.data || {masuk:{},keluar:{}}, sd:{v:Object.assign({}, (pf.data&&pf.data.sdp)||{}, (doc.sd&&doc.sd.v)||{})},
+           ov: doc.ov||{}, sig: Object.assign({pwNama: pw?pw.name:''}, mp.sig||{}, doc.sig||{}),
+           map: mp.map || lbGuessMap(APP.instruments[school.jenjang]||[]), showMap:false, ro:false };
+}
+async function loadLaporan(month){
+  APP.lbMonth = month || APP.lbMonth || currentMonthStr();
+  const school = mySchool(); if(!school){ APP.lb = null; return; }
+  APP.lb = await lbFetch(school, APP.lbMonth);
+}
+// Admin & Pengawas: lihat laporan sekolah mana pun yang menjadi wewenangnya (hanya baca)
+async function loadLaporanView(){
+  const list = (APP.user.role==='admin' ? APP.allSchools : APP.myBinaanSchools) || [];
+  APP.lbSchools = [...list].sort((x,y)=> (x.jenjang+x.name).localeCompare(y.jenjang+y.name));
+  APP.lbMonth = APP.lbMonth || currentMonthStr();
+  if(!APP.lbSchools.find(s=>s.id===APP.lbSchoolId)) APP.lbSchoolId = APP.lbSchools[0] ? APP.lbSchools[0].id : null;
+  const school = APP.lbSchools.find(s=>s.id===APP.lbSchoolId);
+  if(!school){ APP.lb = null; return; }
+  APP.lb = await lbFetch(school, APP.lbMonth); APP.lb.ro = true;
+}
+function lbViewChange(schoolId, month){
+  APP.lbSchoolId = schoolId; APP.lbMonth = month || APP.lbMonth;
+  APP.pageLoading = true; render();
+  loadLaporanView().then(()=>{ APP.pageLoading=false; render(); });
+}
+function laporanViewPage(){
+  const list = APP.lbSchools || [];
+  if(!list.length) return `<div class="empty">${APP.user.role==='admin'?'Belum ada sekolah terdaftar.':'Belum ada sekolah binaan.'}</div>`;
+  const L = APP.lb; if(!L) return '<div class="empty">Memuat…</div>';
+  const school = L.school, tab = lbTabNow();
+  const rows = L.recs.length===0
+    ? `<tr><td colspan="23" class="small-muted" style="padding:18px;text-align:center;">Belum ada data PTK ${esc(school.name)} untuk ${esc(monthLabel(L.period))}.</td></tr>`
+    : L.recs.map((r,i)=>`<tr><td>${i+1}</td>${LB.map(e=>`<td${e.t==='sum'?' style="text-align:center;"':''}>${esc(lbCell(e,r,school).val)}</td>`).join('')}</tr>`).join('');
+  return lbTabs() + `<div class="card"><div style="display:flex;flex-wrap:wrap;gap:10px;align-items:end;">
+      <div><label class="small-muted" style="display:block;font-weight:600;">Sekolah</label>
+        <select style="min-width:260px;" onchange="lbViewChange(this.value,'${esc(L.period)}')">${list.map(s=>`<option value="${esc(s.id)}" ${s.id===school.id?'selected':''}>${esc(s.jenjang)} — ${esc(s.name)}</option>`).join('')}</select></div>
+      <div><label class="small-muted" style="display:block;font-weight:600;">Bulan laporan</label>
+        <input type="month" value="${esc(L.period)}" onchange="lbViewChange('${esc(school.id)}',this.value)"></div>
+      <button class="btn btn-primary btn-sm" onclick="lbPrint()">🖨️ Cetak / PDF</button>
+      <button class="btn btn-outline btn-sm" onclick="lbExcel()">📥 Unduh Excel</button></div>
+    <p class="small-muted" style="margin:10px 0 0;">Tampilan hanya-baca. Isian dilengkapi oleh Operator sekolah.</p></div>
+  ${tab==='sd' ? `<div class="card sdpage">${lbSdBodyHtml(school, L, true)}</div>`
+    : `<div class="card"><h3 style="margin-top:0;">E. KEADAAN GURU — ${esc(school.name)} — ${esc(monthLabel(L.period).toUpperCase())}</h3>
+       <div class="table-scroll"><table class="lb-tbl"><thead>${LB_HEAD}</thead><tbody>${rows}</tbody></table></div></div>`}`;
+}
+function lbExcelGuru(){
+  const L = APP.lb; if(!L) return; const school = L.school || mySchool();
+  const one = s => String(s).replace(/\n/g,' ');
+  const H1 = ['NO.','NAMA / NIP','JK','AGAMA','Kawin/B.Kawin/Duda/JD & J.Kel.','Tempat, Tgl. Lahir','Jabatan','Ijazah Tertinggi / Tahun','STATUS','Gol. dan Masa Berlakunya','GAJI POKOK','Tgl, No. & SK Pengangkatan','Masa Kerja Gol.','','Masa Kerja Seluruhnya','','Masa Kerja','','','ABSEN','','','','KET'];
+  const H2 = ['','','','','','','','','','','','','TH','BL','TH','BL','Sebagai Guru','Di Daerah Ini','Di Sek. Ini','Sakit','Izin','Alpa','Jumlah',''];
+  const data = L.recs.map((r,i)=>[i+1, ...LB.map(e=>one(lbCell(e,r,school).val))]);
+  const s = L.sig, blank = '..............................';
+  const aoa = [['E. KEADAAN GURU — '+school.name, ...Array(9).fill(''), monthLabel(L.period).toUpperCase()], H1, H2, ...data, [],
+    ['','','','Mengetahui,','','','','','','','','','','','','','','',(s.tempat||'................')+', '+(s.tgl||'....................')],
+    ['','','','Pengawas Sekolah','','','','','','','','','','','','','','','Kepala Sekolah'], [], [],
+    ['','','',s.pwNama||blank,'','','','','','','','','','','','','','',s.ksNama||blank],
+    ['','','','NIP. '+(s.pwNip||blank),'','','','','','','','','','','','','','','NIP. '+(s.ksNip||blank)]];
+  const ws = XLSX.utils.aoa_to_sheet(aoa);
+  const m = (r1,c1,r2,c2)=>({s:{r:r1,c:c1},e:{r:r2,c:c2}});
+  ws['!merges'] = [...[0,1,2,3,4,5,6,7,8,9,10,11,23].map(c=>m(1,c,2,c)), m(1,12,1,13), m(1,14,1,15), m(1,16,1,18), m(1,19,1,22)];
+  ws['!cols'] = [4,30,4,9,12,22,14,14,9,18,13,32,5,5,5,5,12,12,12,6,6,6,7,16].map(w=>({wch:w}));
+  const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Keadaan Guru');
+  XLSX.writeFile(wb, 'Keadaan-Guru-'+sanitizeFileName(school.name)+'-'+L.period+'.xlsx');
+}
+function lbChangeMonth(v){ if(!v) return; APP.pageLoading=true; render(); loadLaporan(v).then(()=>{ APP.pageLoading=false; render(); }); }
+function lbSetOv(rid, k, v){
+  const L = APP.lb; (L.ov[rid] = L.ov[rid]||{})[k] = v;
+  if(k==='sakit'||k==='izin'||k==='alpa'){
+    const r = L.recs.find(x=>x.id===rid), el = document.getElementById('lb-sum-'+rid);
+    if(el && r) el.textContent = lbCell(LB.find(x=>x.k==='jumlah'), r, mySchool()).val;
+  }
+}
+function lbSetSig(k, v){ APP.lb.sig[k] = v; }
+function lbSetMap(k, i, v){ const m = APP.lb.map; (m[k] = m[k]||['',''])[i] = v; render(); }
+function lbToggleMap(){ APP.lb.showMap = !APP.lb.showMap; render(); }
+function lbResetMap(){ if(!confirm('Kembalikan pemetaan kolom ke tebakan otomatis?')) return; APP.lb.map = lbGuessMap(APP.instruments[mySchool().jenjang]||[]); render(); }
+async function lbSave(){
+  const school = mySchool(), L = APP.lb, msg = document.getElementById('lb-msg');
+  if(msg) msg.textContent = 'Menyimpan…';
+  const now = new Date().toISOString();
+  const r1 = await sb.from('lapor_bulanan').upsert({school_id:school.id, period:L.period, ov:L.ov, sig:L.sig, sd:{v:L.sd.v}, updated_at:now}, {onConflict:'school_id,period'});
+  const r2 = await sb.from('lapor_bulanan').upsert({school_id:school.id, period:'map', map:L.map, sig:{tempat:L.sig.tempat||'', ksNama:L.sig.ksNama||'', ksNip:L.sig.ksNip||'', pwNama:L.sig.pwNama||'', pwNip:L.sig.pwNip||''}, updated_at:now}, {onConflict:'school_id,period'});
+  const pers = {}; Object.keys(L.sd.v).forEach(k=>{ if(LB_PERSIST.test(k)) pers[k]=L.sd.v[k]; });
+  const r3 = await sb.from('lapor_bulanan').upsert({school_id:school.id, period:'profil', sdp:pers, updated_at:now}, {onConflict:'school_id,period'});
+  const err = (r1.error||r2.error||r3.error);
+  const txt = err ? 'Gagal menyimpan: '+err.message : 'Tersimpan ✓ '+new Date().toLocaleTimeString('id-ID');
+  if(lbTabNow()==='sd'){ render(); const m2 = document.getElementById('lb-msg'); if(m2) m2.textContent = txt; } else if(msg) msg.textContent = txt;
+}
+
+const LB_HEAD = `<tr><th rowspan="2">NO.</th><th rowspan="2">NAMA / NIP</th><th rowspan="2">JK</th><th rowspan="2">AGAMA</th><th rowspan="2">Kawin/B.Kawin/ Duda/JD &amp; J.Kel.</th><th rowspan="2">Tempat, Tgl. Lahir</th><th rowspan="2">Jabatan</th><th rowspan="2">Ijazah Tertinggi / Tahun</th><th rowspan="2">STATUS</th><th rowspan="2">Gol. dan Masa Berlakunya</th><th rowspan="2">GAJI POKOK</th><th rowspan="2">Tgl, No. &amp; SK Pengangkatan</th><th colspan="2">Masa Kerja Gol.</th><th colspan="2">Masa Kerja Seluruhnya</th><th colspan="3">Masa Kerja</th><th colspan="4">ABSEN</th><th rowspan="2">KET</th></tr><tr><th>TH</th><th>BL</th><th>TH</th><th>BL</th><th>Sebagai Guru</th><th>Di Daerah Ini</th><th>Di Sek. Ini</th><th>Sakit</th><th>Izin</th><th>Alpa</th><th>Jumlah</th></tr>`;
+
+/* ===== LAPORAN BULANAN SD — halaman 1 (siswa, gedung, guru, absensi, mobiler) ===== */
+const SD_MOB = ['Lemari','Rak Buku','Meja Guru','Kursi Guru','Bangku u/ 3 murid','Meja u/ 3 murid','Bangku u/ 2 murid','Meja u/ 2 murid','Bangku u/ 4 murid','Meja u/ 4 murid','Papan Tulis','Papan Tulis Lipat','Papan Statistik','Papan Absen Umum','Alat Absen Kelas','Alat Peraga','Alat Olahraga','Alat Pertukangan','Alat Teknik','Kursi Tamu','Mobiler UKS','Mobiler Pustaka'];
+const LB_PERSIST = /^(alamat|kelurahan|kecamatan|kota|kualitas|dibangun|bilik|rPerm|rSemi|rDar|rPinj|m\d+$)/;
+const lbN = x => { const v = parseFloat(String(x).replace(',','.')); return isNaN(v) ? 0 : v; };
+const lbFmt = n => n ? String(n) : '-';
+function lbPrevPeriod(p){ let [y,m] = p.split('-').map(Number); m--; if(m===0){ m=12; y--; } return y+'-'+String(m).padStart(2,'0'); }
+function lbTabNow(){ return APP.lbTab || 'sd'; }
+function lbSetTab(t){ APP.lbTab = t; render(); }
+function lbV(L,k,auto){ const v = L.sd.v[k]; if(v!==undefined && v!==null && v!=='') return String(v); return (auto===undefined||auto===null) ? '' : String(auto); }
+function lbSdSet(k,v){ APP.lb.sd.v[k] = v; }
+function lbTabs(){ const t = lbTabNow();
+  return `<div style="display:flex;gap:8px;margin-bottom:14px;"><button class="pill ${t==='sd'?'active':''}" onclick="lbSetTab('sd')">Lapor Bulanan (Siswa, Gedung, Guru, Mobiler)</button><button class="pill ${t==='guru'?'active':''}" onclick="lbSetTab('guru')">E. Keadaan Guru</button></div>`; }
+
+// hitung otomatis jumlah guru/pegawai dari data identifikasi PTK
+function lbGuruAuto(L){
+  const m = L.map||{}, kj=(m.jabatan||[])[0], ks=(m.status||[])[0], kn=(m.nama||[])[0];
+  const tx = (r,k)=> String((k && r[k]) || '').toLowerCase();
+  const TEND = /pesuruh|penjaga|satpam|kebersihan|adm|operator|tata usaha|perpus|pustaka/;
+  const guru = r => { const j = tx(r,kj); return j!=='' && !TEND.test(j); };
+  const AG = /agama|\bpai\b/, OR = /pjok|olah ?raga|penjas/, EN = /inggris/;
+  const rc = L.recs, g = rc.filter(guru), gp = L.prevRecs.filter(guru), n = (a,f)=>a.filter(f).length;
+  const nm = r => tx(r,kn).trim(), pn = new Set(L.prevRecs.map(nm)), cn = new Set(rc.map(nm)), hp = L.prevRecs.length>0;
+  return { g_total:g.length, g_lalu:gp.length||'', g_agama:n(g,r=>AG.test(tx(r,kj))), g_pjok:n(g,r=>OR.test(tx(r,kj))), g_ing:n(g,r=>EN.test(tx(r,kj))),
+    g_umum:g.filter(r=>!AG.test(tx(r,kj))&&!OR.test(tx(r,kj))&&!EN.test(tx(r,kj))).length,
+    g_honor:n(g,r=>/honor/.test(tx(r,ks))), g_sosial:n(rc,r=>/sosial/.test(tx(r,ks))),
+    g_pesuruh:n(rc,r=>/pesuruh|penjaga|satpam|kebersihan/.test(tx(r,kj))), g_adm:n(rc,r=>/adm|operator|tata usaha/.test(tx(r,kj))), g_perpus:n(rc,r=>/perpus|pustaka/.test(tx(r,kj))),
+    g_keluar: hp ? [...pn].filter(x=>x&&!cn.has(x)).length : '', g_masuk: hp ? [...cn].filter(x=>x&&!pn.has(x)).length : '' };
+}
+
+// model tabel Keadaan Siswa, terisi dari Data Siswa (student_counts / student_rombel / siswa_mutasi)
+function lbSdModel(school, L){
+  const cls = APP.studentClasses[school.jenjang]||[], rel = APP.studentReligions[school.jenjang]||[];
+  const blank = ()=>{ const o={}; cls.forEach(c=>o[c.key]={l:0,p:0}); return o; };
+  const sumC = (list,f)=>{ const o=blank(); (list||[]).filter(f).forEach(r=>{ const t=o[r.class_key]; if(t){ t.l+=lbN(r.male); t.p+=lbN(r.female); } }); return o; };
+  const mk = m=>{ const o=blank(); cls.forEach(c=>{ const x=(m||{})[c.key]||{}; o[c.key]={l:lbN(x.l),p:lbN(x.p)}; }); return o; };
+  const cur = sumC(L.cnt,()=>true), prev = sumC(L.cntPrev,()=>true), mas = mk(L.mut.masuk), kel = mk(L.mut.keluar);
+  const hari = lbN(lbV(L,'hari')), rows = [];
+  const lp = (a,b,get,kf)=>{ let tl=0,tp=0; const cells=[];
+    cls.forEach(c=>{ const x=get(c.key); let l=x.l, p=x.p; const kl=kf&&kf(c.key,'L'), kp=kf&&kf(c.key,'P');
+      if(kl) l=lbN(lbV(L,kl,x.l||'')); if(kp) p=lbN(lbV(L,kp,x.p||''));
+      tl+=l; tp+=p; cells.push({v:kl?lbV(L,kl,x.l||''):lbFmt(l),k:kl},{v:kp?lbV(L,kp,x.p||''):lbFmt(p),k:kp}); });
+    rows.push({a,b,t:'lp',cells,tot:[lbFmt(tl),lbFmt(tp),lbFmt(tl+tp)]}); };
+  const one = (a,b,get,kf)=>{ let t=0; const cells=cls.map(c=>{ const k=kf&&kf(c.key); const n=k?lbN(lbV(L,k,get(c.key)||'')):lbN(get(c.key)); t+=n; return {v:k?lbV(L,k,get(c.key)||''):lbFmt(n),k}; });
+    rows.push({a,b,t:'one',cells,tot:lbFmt(t)}); return t; };
+  lp('Pada akhir bulan lalu',undefined,ck=>prev[ck]);
+  lp('Masuk pada bulan ini',undefined,ck=>mas[ck]);
+  lp('Keluar pada bulan ini',undefined,ck=>kel[ck]);
+  lp('Pada akhir bulan ini',undefined,ck=>cur[ck]);
+  one('Jumlah murid',undefined,ck=>cur[ck].l+cur[ck].p);
+  const rb = {}; (L.rombel||[]).forEach(r=>rb[r.class_key]=r.rombel);
+  one('Banyaknya bagian/kelas',undefined,ck=>rb[ck]||0);
+  const WN = [['cina','WNI Keturunan Cina'],['arab','WNI Keturunan Arab'],['asing','WNI Asing']];
+  const wv = (w,ck,g)=>lbN(lbV(L,`wn_${w}_${ck}_${g}`));
+  lp('Kewarga negaraan',': Indonesia',ck=>({l:Math.max(0,cur[ck].l-WN.reduce((s,[w])=>s+wv(w,ck,'L'),0)),p:Math.max(0,cur[ck].p-WN.reduce((s,[w])=>s+wv(w,ck,'P'),0))}));
+  WN.forEach(([w,lab])=>lp('',': '+lab,ck=>({l:0,p:0}),(ck,g)=>`wn_${w}_${ck}_${g}`));
+  one('JUMLAH',undefined,ck=>cur[ck].l+cur[ck].p);
+  rel.forEach((r,i)=>{ const o=sumC(L.cnt,x=>x.religion_key===r.key); lp(i===0?'Agama / Kepercayaan':'',': '+r.label,ck=>o[ck]); });
+  one('JUMLAH',undefined,ck=>cur[ck].l+cur[ck].p);
+  const av = (f,ck)=>lbN(lbV(L,`ab_${f}_${ck}`));
+  const pct = (jml,ab)=> hari>0&&jml>0 ? (ab/(jml*hari)*100).toFixed(1).replace('.',',')+'%' : '';
+  let tAb=0, tJml=0; cls.forEach(c=>{ tAb+=av('sakit',c.key)+av('izin',c.key)+av('alpa',c.key); tJml+=cur[c.key].l+cur[c.key].p; });
+  rows.push({a:'Rata-rata % absen',t:'one',cells:cls.map(c=>({v:pct(cur[c.key].l+cur[c.key].p, av('sakit',c.key)+av('izin',c.key)+av('alpa',c.key))})),tot:pct(tJml,tAb)});
+  const ab = {};
+  [['sakit','JUMLAH SAKIT'],['izin','IZIN'],['alpa','ALPA']].forEach(([f,lab])=>{ ab[f]=one(lab,undefined,()=> '',ck=>`ab_${f}_${ck}`); });
+  return {cls, rows, ab, hari};
+}
+function lbSdItems(M, L, school){
+  const G = lbGuruAuto(L), it = [], S = {A:'A. KEADAAN GEDUNG',B:'B. KEADAAN GURU / PEGAWAI',C:'C. ABSENSI MURID',D:'D. MOBILER'};
+  const add = (sec,lab,k,auto,unit,o)=>it.push(Object.assign({sec,lab,k,unit:unit||'',v:lbV(L,k,auto)},o||{}));
+  const calc = (sec,lab,val,unit)=>it.push({sec,lab,unit:unit||'',v:String(val)});
+  add(S.A,'a. Kualitasnya','kualitas','','',{sel:['','Permanen','Semi Permanen','Darurat']});
+  add(S.A,'b. Dibangun oleh / Tgl. No.','dibangun','','',{wide:1});
+  add(S.A,'c. Banyak bilik — dibutuhkan','bilikButuh','','Buah'); add(S.A,'    sudah ada','bilikAda','','Buah');
+  calc(S.A,'    kekurangan',Math.max(0,lbN(lbV(L,'bilikButuh'))-lbN(lbV(L,'bilikAda'))),'Buah');
+  [['rPerm','d. Keadaan ruang — Permanen'],['rSemi','    Semi Permanen'],['rDar','    Darurat'],['rPinj','    Pinjaman']].forEach(([k,l])=>add(S.A,l,k,'','Buah'));
+  add(S.B,'Banyaknya guru','g_total',G.g_total,'Orang'); add(S.B,'  1. Guru Umum','g_umum',G.g_umum,'Orang'); add(S.B,'  2. Guru Agama','g_agama',G.g_agama,'Orang');
+  add(S.B,'  3. Guru Olah Raga','g_pjok',G.g_pjok,'Orang'); add(S.B,'  4. Guru B. Inggris','g_ing',G.g_ing,'Orang');
+  add(S.B,'Guru keluar bulan ini','g_keluar',G.g_keluar,'Orang'); add(S.B,'Guru masuk bulan ini','g_masuk',G.g_masuk,'Orang'); add(S.B,'Banyaknya guru bulan lalu','g_lalu',G.g_lalu,'Orang');
+  add(S.B,'5. Guru Honor','g_honor',G.g_honor,'Orang'); add(S.B,'6. Guru Sosial','g_sosial',G.g_sosial,'Orang'); add(S.B,'7. Pesuruh','g_pesuruh',G.g_pesuruh,'Orang');
+  add(S.B,'8. T. ADM','g_adm',G.g_adm,'Orang'); add(S.B,'9. T. Perpus (sosial)','g_perpus',G.g_perpus,'Orang');
+  add(S.C,'1. Jumlah hari sekolah efektif','hari','','Hari');
+  calc(S.C,'2. Absen bulan ini — Sakit',M.ab.sakit,''); calc(S.C,'    Izin',M.ab.izin,''); calc(S.C,'    Alpa',M.ab.alpa,''); calc(S.C,'    JML',M.ab.sakit+M.ab.izin+M.ab.alpa,'');
+  SD_MOB.forEach((l,i)=>add(S.D,(i+1)+'. '+l,'m'+(i+1),'',i===19?'Set':'Buah'));
+  return it;
+}
+function lbSdTableHtml(M, ro){
+  const n = M.cls.length;
+  const cell = (c,cs)=> (c.k && !ro)
+    ? `<td${cs?` colspan="${cs}"`:''}><input class="lb-in" style="text-align:center;min-width:34px;padding:2px 3px;" value="${esc(c.v)}" oninput="lbSdSet('${esc(c.k)}',this.value)"></td>`
+    : `<td class="c"${cs?` colspan="${cs}"`:''}>${esc(c.v)}</td>`;
+  const head = `<tr><th colspan="2" rowspan="3">KEADAAN SISWA</th><th colspan="${n*2}">KELAS</th><th colspan="3" rowspan="2">JUMLAH</th></tr>
+    <tr>${M.cls.map(c=>`<th colspan="2">${esc(c.label)}</th>`).join('')}</tr><tr>${M.cls.map(()=>'<th>L</th><th>P</th>').join('')}<th>L</th><th>P</th><th>JML</th></tr>`;
+  const body = M.rows.map(r=>{
+    const lab = r.b!==undefined ? `<td>${esc(r.a)}</td><td style="white-space:nowrap;">${esc(r.b)}</td>` : `<td colspan="2"><strong>${esc(r.a)}</strong></td>`;
+    return r.t==='lp' ? `<tr>${lab}${r.cells.map(c=>cell(c)).join('')}${r.tot.map(v=>`<td class="c"><b>${esc(v)}</b></td>`).join('')}</tr>`
+                      : `<tr>${lab}${r.cells.map(c=>cell(c,2)).join('')}<td class="c" colspan="3"><b>${esc(r.tot)}</b></td></tr>`; }).join('');
+  return `<div class="table-scroll"><table class="lb-tbl sd-tbl"><thead>${head}</thead><tbody>${body}</tbody></table></div>`;
+}
+function lbSdSideHtml(items, ro){
+  const secs = []; items.forEach(i=>{ let s = secs.find(x=>x.t===i.sec); if(!s){ s={t:i.sec,rows:[]}; secs.push(s); } s.rows.push(i); });
+  const tr = i=>{ let c;
+    if(!i.k) c = `<b>${esc(i.v)}</b>`;
+    else if(ro) c = esc(i.v);
+    else if(i.sel) c = `<select onchange="lbSdSet('${i.k}',this.value)">${i.sel.map(o=>`<option ${o===i.v?'selected':''}>${esc(o)}</option>`).join('')}</select>`;
+    else c = `<input class="lb-in" style="${i.wide?'min-width:150px;':'width:64px;text-align:center;'}" value="${esc(i.v)}" oninput="lbSdSet('${i.k}',this.value)">`;
+    return `<tr><td style="white-space:pre;">${esc(i.lab)}</td><td>:</td><td>${c}</td><td>${esc(i.unit)}</td></tr>`; };
+  return secs.map(s=>{
+    if(s.t.startsWith('D.')){ const h = Math.ceil(s.rows.length/2);
+      return `<div class="sec"><div class="st">${s.t}</div><div class="two"><table class="kv">${s.rows.slice(0,h).map(tr).join('')}</table><table class="kv">${s.rows.slice(h).map(tr).join('')}</table></div></div>`; }
+    return `<div class="sec"><div class="st">${esc(s.t)}</div><table class="kv">${s.rows.map(tr).join('')}</table></div>`; }).join('');
+}
+function lbSdBodyHtml(school, L, ro){
+  L.sdM = lbSdModel(school, L); const M = L.sdM, items = lbSdItems(M, L, school);
+  const hd = (lab,k)=>`<tr><td style="white-space:nowrap;">${lab}</td><td>:</td><td>${k? lbIn(L,k,'',ro,'min-width:260px;') : esc(school.name)}</td></tr>`;
+  return `<div class="sdhead"><table class="kv"><tr><td colspan="3"><strong>LAPOR BULANAN ${esc(school.jenjang)}</strong></td></tr>
+      ${hd('NAMA SEKOLAH')}${hd('ALAMAT','alamat')}${hd('KELURAHAN','kelurahan')}${hd('KECAMATAN','kecamatan')}${hd('KOTA','kota')}
+      <tr><td>Untuk Bulan</td><td>:</td><td><strong>${esc(monthLabel(L.period))}</strong></td></tr></table></div>
+    <div class="sdgrid"><div class="sdL">${lbSdTableHtml(M, ro)}</div><div class="sdR">${lbSdSideHtml(items, ro)}</div></div>
+    <div class="sec" style="margin-top:10px;"><div class="st">CATATAN :</div>${ro ? `<div style="white-space:pre-wrap;min-height:40px;">${esc(L.sd.v.catatan||'')}</div>` : `<textarea class="lb-in" style="min-height:70px;background:#FFFBEF;" oninput="lbSdSet('catatan',this.value)">${esc(L.sd.v.catatan||'')}</textarea>`}</div>`;
+}
+function lbIn(L,k,auto,ro,style){ const v = lbV(L,k,auto); return ro ? esc(v) : `<input class="lb-in" style="${style||''}" value="${esc(v)}" oninput="lbSdSet('${k}',this.value)">`; }
+
+function laporanSdPage(){
+  const school = mySchool(); if(!school) return '<div class="empty">Sekolah tidak ditemukan untuk akun ini.</div>';
+  const L = APP.lb; if(!L) return '<div class="empty">Memuat…</div>';
+  return `<div class="card"><div style="display:flex;flex-wrap:wrap;gap:10px;align-items:end;">
+      <div><label class="small-muted" style="display:block;font-weight:600;">Bulan laporan</label><input type="month" value="${esc(L.period)}" onchange="lbChangeMonth(this.value)"></div>
+      <button class="btn btn-primary btn-sm" onclick="lbSave()">💾 Simpan</button>
+      <button class="btn btn-primary btn-sm" onclick="lbPrint()">🖨️ Cetak / PDF</button>
+      <button class="btn btn-outline btn-sm" onclick="lbExcel()">📥 Unduh Excel</button>
+      <span id="lb-msg" class="small-muted"></span></div>
+    <p class="small-muted" style="margin:10px 0 0;">Terisi otomatis dari <strong>Data Siswa</strong> (termasuk Siswa Masuk/Keluar) dan <strong>Data PTK</strong>. Kolom <span style="background:#FFFBEF;border:1px dashed #d9a441;padding:0 6px;">kuning</span> diisi/diubah manual. Klik <strong>Simpan</strong> agar tersimpan dan total terhitung ulang.</p></div>
+  <div class="card sdpage">${lbSdBodyHtml(school, L, false)}</div>`;
+}
+function lbPrint(){
+  if(lbTabNow()==='guru') return lbPrintGuru();
+  const L = APP.lb; if(!L) return; const school = L.school || mySchool();
+  const html = `<!DOCTYPE html><html lang="id"><head><meta charset="utf-8"><title>Lapor Bulanan ${esc(school.name)} ${esc(monthLabel(L.period))}</title><style>
+  @page{size:330mm 215mm landscape;margin:8mm} body{font-family:Arial,Helvetica,sans-serif;font-size:7.5pt;color:#000;margin:0}
+  table{border-collapse:collapse} .sd-tbl{width:100%} .sd-tbl th,.sd-tbl td{border:1px solid #000;padding:1px 3px;font-size:7pt} .sd-tbl th{background:#eee;text-align:center} .c{text-align:center}
+  .kv td{padding:0 3px;vertical-align:top;font-size:7.5pt} .sdgrid{display:flex;gap:12px;align-items:flex-start;margin-top:6px} .sdL{flex:1.5} .sdR{flex:1}
+  .st{font-weight:bold;margin:4px 0 1px} .two{display:flex;gap:10px} .sec{break-inside:avoid} .table-scroll{border:none;overflow:visible}
+  </style></head><body>${lbSdBodyHtml(school, L, true)}<script>window.onload=function(){setTimeout(function(){window.print()},300)}<\/script></body></html>`;
+  const w = window.open('', '_blank'); if(!w){ alert('Pop-up diblokir browser. Izinkan pop-up untuk situs ini, lalu coba lagi.'); return; }
+  w.document.write(html); w.document.close();
+}
+function lbExcel(){
+  if(lbTabNow()==='guru') return lbExcelGuru();
+  const L = APP.lb; if(!L) return; const school = L.school || mySchool();
+  lbSdBodyHtml(school, L, true); const M = L.sdM, it = lbSdItems(M, L, school), v = k=>lbV(L,k);
+  const aoa = [['LAPOR BULANAN '+school.jenjang],['NAMA SEKOLAH',school.name],['ALAMAT',v('alamat')],['KELURAHAN',v('kelurahan')],['KECAMATAN',v('kecamatan')],['KOTA',v('kota')],['Untuk Bulan',monthLabel(L.period)],[],
+    ['KEADAAN SISWA','',...M.cls.flatMap(c=>[c.label,'']),'JUMLAH','',''],['','',...M.cls.flatMap(()=>['L','P']),'L','P','JML'],
+    ...M.rows.map(r=>[r.a, r.b||'', ...(r.t==='lp' ? r.cells.map(c=>c.v) : r.cells.flatMap(c=>[c.v,''])), ...(r.t==='lp' ? r.tot : [r.tot,'',''])]), []];
+  let last = ''; it.forEach(i=>{ if(i.sec!==last){ aoa.push([],[i.sec]); last = i.sec; } aoa.push([i.lab.trim(), i.v, i.unit]); });
+  aoa.push([],['CATATAN',v('catatan')]);
+  const ws = XLSX.utils.aoa_to_sheet(aoa); ws['!cols'] = [{wch:34},{wch:24},...Array(M.cls.length*2+3).fill({wch:7})];
+  const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Lapor Bulanan');
+  XLSX.writeFile(wb, 'Lapor-Bulanan-'+sanitizeFileName(school.name)+'-'+L.period+'.xlsx');
+}
+// ---- Siswa masuk / keluar tiap bulan (dibuka dari menu Data Siswa) ----
+function mutToggle(){ APP.mutOpen = !APP.mutOpen; render(); }
+function mutSet(kind, ck, g, v){ const m = APP.opMut = APP.opMut || {masuk:{},keluar:{}}; ((m[kind] = m[kind]||{})[ck] = m[kind][ck]||{})[g] = v===''?'':Number(v); }
+async function mutSave(){
+  const school = mySchool(), m = APP.opMut || {masuk:{},keluar:{}}, el = document.getElementById('mut-msg');
+  if(el) el.textContent = 'Menyimpan…';
+  const r = await sb.from('siswa_mutasi').upsert({school_id:school.id, period:APP.opMonth, masuk:m.masuk||{}, keluar:m.keluar||{}, updated_at:new Date().toISOString()}, {onConflict:'school_id,period'});
+  if(el) el.textContent = r.error ? 'Gagal: '+r.error.message : 'Tersimpan ✓';
+}
+function mutasiCardHtml(classes, locked){
+  const m = APP.opMut || {masuk:{},keluar:{}};
+  const inp = (kind,ck,g)=>{ const v = ((m[kind]||{})[ck]||{})[g]; const s = (v===undefined||v===null)?'':v;
+    return locked ? esc(s===''?'-':s) : `<input class="lb-in" type="number" min="0" style="width:64px;text-align:center;" value="${esc(s)}" oninput="mutSet('${kind}','${esc(ck)}','${g}',this.value)">`; };
+  return `<div class="card" style="background:#FBFAF6;margin-bottom:14px;"><h3 style="margin-top:0;">👥 Siswa Masuk &amp; Keluar — ${esc(monthLabel(APP.opMonth))}</h3>
+    <p class="small-muted">Isi jumlah siswa yang <strong>masuk</strong> (baru/pindahan) dan <strong>keluar</strong> (pindah/putus sekolah) pada bulan ini, per kelas. Angka ini tampil di Laporan Bulanan.</p>
+    <div class="table-scroll"><table><thead><tr><th>Kelas</th><th>Masuk L</th><th>Masuk P</th><th>Keluar L</th><th>Keluar P</th></tr></thead><tbody>
+    ${classes.map(c=>`<tr><td>${esc(c.label)}</td><td>${inp('masuk',c.key,'l')}</td><td>${inp('masuk',c.key,'p')}</td><td>${inp('keluar',c.key,'l')}</td><td>${inp('keluar',c.key,'p')}</td></tr>`).join('')}</tbody></table></div>
+    ${locked ? '' : '<button class="btn btn-gold btn-sm" style="margin-top:10px;" onclick="mutSave()">Simpan Siswa Masuk/Keluar</button>'} <span id="mut-msg" class="small-muted"></span></div>`;
+}
+
+function laporanPage(){ return lbTabs() + (lbTabNow()==='sd' ? laporanSdPage() : laporanGuruPage()); }
+function laporanGuruPage(){
+  const school = mySchool();
+  if(!school) return '<div class="empty">Sekolah tidak ditemukan untuk akun ini.</div>';
+  const L = APP.lb; if(!L) return '<div class="empty">Memuat…</div>';
+  const fields = (APP.instruments[school.jenjang]||[]).filter(f=>f.type!=='photo');
+  const opts = sel => '<option value="">— kosong (isi manual) —</option>' + fields.map(f=>`<option value="${esc(f.key)}" ${f.key===sel?'selected':''}>${esc(f.label)}</option>`).join('');
+  const mapUi = !L.showMap ? '' : `<div class="card" style="background:#FBFAF6;"><h3 style="margin-top:0;">Pemetaan Kolom</h3>
+    <p class="small-muted">Pilih kolom data PTK yang mengisi tiap kolom laporan. Kolom yang tidak dipetakan (atau datanya kosong) bisa Anda isi manual di tabel. Klik <strong>Simpan</strong> setelah selesai.</p>
+    <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:10px;">${LB.filter(e=>e.p).map(e=>{
+      const m = L.map[e.k]||['',''];
+      return `<div><label class="small-muted" style="display:block;font-weight:600;">${esc(e.h)}${e.t==='th'||e.t==='bl'?' ('+(e.k.startsWith('mg')?'Gol.':'Seluruhnya')+')':''}</label>
+      <select style="width:100%;" onchange="lbSetMap('${e.k}',0,this.value)">${opts(m[0])}</select>
+      ${e.p2?`<select style="width:100%;margin-top:4px;" onchange="lbSetMap('${e.k}',1,this.value)">${opts(m[1])}</select>`:''}</div>`; }).join('')}</div>
+    <button class="btn btn-outline btn-sm" style="margin-top:10px;" onclick="lbResetMap()">Kembalikan tebakan otomatis</button></div>`;
+  const body = L.recs.length===0
+    ? `<tr><td colspan="23" class="small-muted" style="padding:18px;text-align:center;">Belum ada data PTK untuk ${esc(monthLabel(L.period))}. Isi dulu di menu <strong>Input Data Bulan Ini</strong>.</td></tr>`
+    : L.recs.map((r,i)=>`<tr><td>${i+1}</td>${LB.map(e=>{
+        const c = lbCell(e, r, school);
+        if(e.t==='sum') return `<td id="lb-sum-${esc(r.id)}" style="text-align:center;">${esc(c.val)}</td>`;
+        if(c.auto) return `<td style="${e.k==='nama'?'min-width:170px;':''}">${esc(c.val)}</td>`;
+        return `<td><input class="lb-in" value="${esc(c.val)}" placeholder="isi" oninput="lbSetOv('${esc(r.id)}','${e.k}',this.value)"></td>`;
+      }).join('')}</tr>`).join('');
+  const s = L.sig, inp = (k,ph)=>`<input class="lb-in" style="background:#fff;border-style:solid;" placeholder="${ph}" value="${esc(s[k]||'')}" oninput="lbSetSig('${k}',this.value)">`;
+  return `<div class="card">
+    <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:end;">
+      <div><label class="small-muted" style="display:block;font-weight:600;">Bulan laporan</label><input type="month" value="${esc(L.period)}" onchange="lbChangeMonth(this.value)"></div>
+      <button class="btn btn-outline btn-sm" onclick="lbToggleMap()">⚙️ Pemetaan Kolom</button>
+      <button class="btn btn-primary btn-sm" onclick="lbSave()">💾 Simpan</button>
+      <button class="btn btn-primary btn-sm" onclick="lbPrint()">🖨️ Cetak / PDF</button>
+      <button class="btn btn-outline btn-sm" onclick="lbExcel()">📥 Unduh Excel</button>
+      <span id="lb-msg" class="small-muted"></span></div>
+    <p class="small-muted" style="margin:10px 0 0;">Kolom terisi otomatis dari Data PTK bulan ini. Kolom bertanda <span style="background:#FFFBEF;border:1px dashed #d9a441;padding:0 6px;">kuning</span> masih kosong dan bisa Anda lengkapi langsung. Klik <strong>Simpan</strong> agar isian tidak hilang.</p></div>
+  ${mapUi}
+  <div class="card"><h3 style="margin-top:0;">E. KEADAAN GURU — ${esc(school.name)} — ${esc(monthLabel(L.period).toUpperCase())}</h3>
+    <div class="table-scroll"><table class="lb-tbl"><thead>${LB_HEAD}</thead><tbody>${body}</tbody></table></div></div>
+  <div class="card"><h3 style="margin-top:0;">Tanda Tangan (untuk cetakan)</h3>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;">
+      <div><label class="small-muted">Nama Pengawas</label>${inp('pwNama','Nama Pengawas')}</div><div><label class="small-muted">NIP Pengawas</label>${inp('pwNip','NIP')}</div>
+      <div><label class="small-muted">Nama Kepala Sekolah</label>${inp('ksNama','Nama Kepala Sekolah')}</div><div><label class="small-muted">NIP Kepala Sekolah</label>${inp('ksNip','NIP')}</div>
+      <div><label class="small-muted">Tempat</label>${inp('tempat','mis. Parepare')}</div><div><label class="small-muted">Tanggal</label>${inp('tgl','mis. 31 Januari 2026')}</div></div></div>`;
+}
+
+function lbPrintGuru(){
+  const L = APP.lb; if(!L) return; const school = L.school || mySchool();
+  const rows = L.recs.map((r,i)=>`<tr><td class="c">${i+1}</td>${LB.map(e=>{ const v = lbCell(e,r,school).val;
+    return `<td class="${['jk','th','bl','num','sum'].includes(e.t)?'c':''}">${esc(v)}</td>`; }).join('')}</tr>`).join('');
+  const s = L.sig, ttd = (t,n,p)=>`<div class="ttd">${t}<div class="sp"></div><strong><u>${esc(n||'..............................')}</u></strong><br>NIP. ${esc(p||'..............................')}</div>`;
+  const html = `<!DOCTYPE html><html lang="id"><head><meta charset="utf-8"><title>Keadaan Guru ${esc(school.name)} ${esc(monthLabel(L.period))}</title><style>
+  @page{size:330mm 215mm landscape;margin:10mm}
+  body{font-family:Arial,Helvetica,sans-serif;font-size:8.5pt;color:#000;margin:0}
+  .top{display:flex;justify-content:space-between;font-weight:bold;font-size:11pt;margin-bottom:4px}
+  table{border-collapse:collapse;width:100%}
+  th,td{border:1px solid #000;padding:2px 3px;vertical-align:top;white-space:pre-line}
+  th{text-align:center;vertical-align:middle;background:#eee} .c{text-align:center}
+  thead{display:table-header-group} tr{page-break-inside:avoid}
+  .sig{display:flex;justify-content:space-between;margin-top:16px;page-break-inside:avoid}
+  .ttd{width:300px;text-align:center;line-height:1.35} .sp{height:56px}
+  </style></head><body>
+  <div class="top"><span>E. KEADAAN GURU — ${esc(school.name)}</span><span>${esc(monthLabel(L.period).toUpperCase())}</span></div>
+  <table><thead>${LB_HEAD}</thead><tbody>${rows}</tbody></table>
+  <div class="sig">${ttd('Mengetahui,<br>Pengawas Sekolah', s.pwNama, s.pwNip)}${ttd(esc((s.tempat||'................')+', '+(s.tgl||'....................'))+'<br>Kepala Sekolah', s.ksNama, s.ksNip)}</div>
+  <script>window.onload=function(){setTimeout(function(){window.print()},300)}<\/script></body></html>`;
+  const w = window.open('', '_blank'); if(!w){ alert('Pop-up diblokir browser. Izinkan pop-up untuk situs ini, lalu coba lagi.'); return; }
+  w.document.write(html); w.document.close();
+}
+
 function mySchool(){ return APP.mySchoolObj; }
 
 // Mengurutkan baris PTK berdasarkan field _order (urutan manual yang diatur Operator).
@@ -2345,6 +2785,7 @@ function operatorStudentSection(school){
       <input type="month" class="month-input" value="${APP.opMonth}" onchange="opChangeMonth(this.value)">
       <span class="badge ${STATUS_BADGE_CLASS[status.status]}">${STATUS_LABEL[status.status]}</span>
       <div class="spacer"></div>
+      <button class="btn btn-outline btn-sm" onclick="mutToggle()">👥 Siswa Masuk/Keluar</button>
       ${!locked ? `<button class="btn btn-gold btn-sm" onclick="operatorSaveStudentData()">Simpan Data</button>` : ''}
       ${status.status==='draft' ? `<button class="btn btn-primary btn-sm" onclick="operatorSubmitStudentData()">Ajukan Verifikasi</button>` : ''}
       ${status.status==='revisi' ? `<button class="btn btn-primary btn-sm" onclick="operatorSubmitStudentData()">Ajukan Ulang</button>` : ''}
@@ -2353,6 +2794,7 @@ function operatorStudentSection(school){
     ${status.status==='revisi' ? `<div class="note-box revisi" style="margin-bottom:14px;"><strong>Saran Perbaikan dari Pengawas:</strong><br>${esc(status.catatan||'-')}</div>` : ''}
     ${status.status==='terverifikasi' ? `<div class="note-box" style="margin-bottom:14px; background:#E9F4EF; border-color:rgba(47,122,99,0.3); color:var(--teal);"><span class="stamp-badge">✓ Terverifikasi</span> oleh ${esc(status.verified_by||'-')} pada ${fmtDateTime(status.verified_at)}</div>` : ''}
     ${status.status==='diajukan' ? `<div class="note-box">Data telah diajukan dan menunggu verifikasi Pengawas. Anda masih bisa mengubah data selama belum diverifikasi; perubahan akan langsung terlihat oleh Pengawas.</div>` : ''}
+    ${APP.mutOpen ? mutasiCardHtml(classes, locked) : ''}
     ${studentMatrixHtml(classes, religions, APP.opStuCounts, APP.opStuRombel, !locked)}
   </div>`;
 }
@@ -2369,6 +2811,8 @@ async function loadOperatorStudentMonth(month){
   const {data:status} = await sb.from('student_submission_status').select('*').eq('school_id', school.id).eq('period', month).maybeSingle();
   const {data:counts} = await sb.from('student_counts').select('*').eq('school_id', school.id).eq('period', month);
   const {data:rombel} = await sb.from('student_rombel').select('*').eq('school_id', school.id).eq('period', month);
+  const {data:mut} = await sb.from('siswa_mutasi').select('*').eq('school_id', school.id).eq('period', month).maybeSingle();
+  APP.opMut = mut || {masuk:{},keluar:{}};
   APP.opStuStatus = status || {status:'draft'};
   APP.opStuCounts = {};
   (counts||[]).forEach(c=>{ APP.opStuCounts[c.class_key+'|'+c.religion_key] = {male:c.male, female:c.female}; });
