@@ -88,6 +88,8 @@
   .topbar .sub{color:var(--muted); font-size:12.5px; margin-top:2px;}
   .content{padding:24px 28px 60px; flex:1;}
   .lb-in{width:100%;min-width:64px;padding:4px 6px;border:1px dashed #d9a441;background:#FFFBEF;border-radius:4px;font-size:12px;box-sizing:border-box}
+  .lb-in.st-keep{background:#EAF2FB;border:1px solid #7da7d9} .lb-in.st-auto{background:#EAF6EF;border:1px solid #6fb08f} .lb-in.st-edit{background:#FFF1DC;border:1px solid #e08a1e}
+  .lb-leg{display:flex;flex-wrap:wrap;gap:8px 16px;margin:10px 0 0;font-size:12.5px} .lb-leg span.chip{display:inline-block;width:14px;height:14px;border-radius:3px;vertical-align:-2px;margin-right:5px}
   .sdgrid{display:flex;gap:16px;align-items:flex-start;flex-wrap:wrap;margin-top:10px} .sdL{flex:2 1 560px;min-width:0} .sdR{flex:1 1 300px;min-width:260px;overflow-x:auto} .sdR .kv{width:100%} .sdR .lb-in{min-width:60px}
   .kv td{padding:2px 4px;vertical-align:middle;font-size:13px} .sec .st{font-weight:700;color:var(--navy-dark);margin:10px 0 3px} .two{display:flex;gap:14px;flex-wrap:wrap}
   .sd-tbl td.c{text-align:center}
@@ -2185,6 +2187,16 @@ function lbOwnV(L){
   Object.keys(base).forEach(k=>{ if(!(k in v) && !LB_MONTHLY.test(k) && base[k]!==null) own[k]=null; });
   return own;
 }
+// Status tiap isian untuk pewarnaan: auto = dari data, keep = tetap dari bulan lalu, edit = diubah bulan ini, need = perlu diisi
+function lbKeyState(k, auto){
+  const L = APP.lb; if(!L || !k) return 'need';
+  const v = L.sd.v[k], has = v!==undefined && v!==null && v!=='';
+  const b = (L.sdBase||{})[k], hasB = b!==undefined && b!==null && b!=='';
+  if(LB_MONTHLY.test(k)){ if(has) return 'edit'; return (auto!==undefined && auto!==null && String(auto)!=='') ? 'auto' : 'need'; }
+  if(!has) return 'need';
+  return (hasB && JSON.stringify(v)===JSON.stringify(b)) ? 'keep' : 'edit';
+}
+const lbCls = (k,auto)=> 'lb-in st-'+lbKeyState(k,auto);
 const lbN = x => { const v = parseFloat(String(x).replace(',','.')); return isNaN(v) ? 0 : v; };
 const lbFmt = n => n ? String(n) : '-';
 function lbPrevPeriod(p){ let [y,m] = p.split('-').map(Number); m--; if(m===0){ m=12; y--; } return y+'-'+String(m).padStart(2,'0'); }
@@ -2266,7 +2278,7 @@ function lbSdModel(school, L){
 }
 function lbSdItems(M, L, school){
   const G = lbGuruAuto(L), it = [], S = {A:'A. KEADAAN GEDUNG',B:'B. KEADAAN GURU / PEGAWAI',C:'C. ABSENSI MURID',D:'D. MOBILER'};
-  const add = (sec,lab,k,auto,unit,o)=>it.push(Object.assign({sec,lab,k,unit:unit||'',v:lbV(L,k,auto)},o||{}));
+  const add = (sec,lab,k,auto,unit,o)=>it.push(Object.assign({sec,lab,k,auto,unit:unit||'',v:lbV(L,k,auto)},o||{}));
   const calc = (sec,lab,val,unit)=>it.push({sec,lab,unit:unit||'',v:String(val)});
   add(S.A,'a. Kualitasnya','kualitas','','',{sel:['','Permanen','Semi Permanen','Darurat']});
   add(S.A,'b. Dibangun oleh / Tgl. No.','dibangun','','',{wide:1});
@@ -2283,7 +2295,7 @@ function lbSdItems(M, L, school){
 function lbSdTableHtml(M, ro){
   const n = M.cls.length;
   const cell = (c,cs)=> (c.k && !ro)
-    ? `<td${cs?` colspan="${cs}"`:''}><input class="lb-in" style="text-align:center;min-width:34px;padding:2px 3px;" value="${esc(c.v)}" oninput="lbSdSet('${esc(c.k)}',this.value)"></td>`
+    ? `<td${cs?` colspan="${cs}"`:''}><input class="${lbCls(c.k,'')}" style="text-align:center;min-width:34px;padding:2px 3px;" value="${esc(c.v)}" oninput="lbSdSet('${esc(c.k)}',this.value)"></td>`
     : `<td class="c"${cs?` colspan="${cs}"`:''}>${esc(c.v)}</td>`;
   const head = `<tr><th colspan="2" rowspan="3">KEADAAN SISWA</th><th colspan="${n*2}">KELAS</th><th colspan="3" rowspan="2">JUMLAH</th></tr>
     <tr>${M.cls.map(c=>`<th colspan="2">${esc(c.label)}</th>`).join('')}</tr><tr>${M.cls.map(()=>'<th>L</th><th>P</th>').join('')}<th>L</th><th>P</th><th>JML</th></tr>`;
@@ -2299,15 +2311,15 @@ function lbSdSideHtml(items, ro){
     if(!i.k) c = `<b>${esc(i.v)}</b>`;
     else if(ro) c = esc(i.v);
     else if(i.sel) c = `<select onchange="lbSdSet('${i.k}',this.value)">${i.sel.map(o=>`<option ${o===i.v?'selected':''}>${esc(o)}</option>`).join('')}</select>`;
-    else c = `<input class="lb-in" style="${i.wide?'min-width:150px;':'width:64px;text-align:center;'}" value="${esc(i.v)}" oninput="lbSdSet('${i.k}',this.value)">`;
+    else c = `<input class="${lbCls(i.k,i.auto)}" style="${i.wide?'min-width:150px;':'width:64px;text-align:center;'}" value="${esc(i.v)}" oninput="lbSdSet('${i.k}',this.value)">`;
     return `<tr><td style="white-space:pre-wrap;word-break:break-word;">${esc(i.lab)}</td><td>:</td><td style="min-width:${i.wide?'160':'72'}px;">${c}</td><td style="white-space:nowrap;">${esc(i.unit)}</td></tr>`; };
   return secs.map(s=>{
     if(s.t.startsWith('B.') && !ro){
-      const row = i=>`<tr><td><input class="lb-in" style="min-width:150px;" placeholder="Nama baris" value="${esc(i.mn)}" oninput="lbGuruSet(${i.gur},'n',this.value)"></td><td><input class="lb-in" style="width:56px;text-align:center;min-width:50px;" value="${esc(i.v)}" oninput="lbSdSet('${esc(i.k)}',this.value)"></td><td><input class="lb-in" style="width:52px;min-width:46px;" value="${esc(i.mu)}" oninput="lbGuruSet(${i.gur},'u',this.value)"></td><td><button class="btn btn-outline btn-sm" title="Hapus" onclick="lbGuruDel(${i.gur})">✕</button></td></tr>`;
+      const row = i=>`<tr><td><input class="lb-in" style="min-width:150px;" placeholder="Nama baris" value="${esc(i.mn)}" oninput="lbGuruSet(${i.gur},'n',this.value)"></td><td><input class="${lbCls(i.k,i.auto)}" style="width:56px;text-align:center;min-width:50px;" value="${esc(i.v)}" oninput="lbSdSet('${esc(i.k)}',this.value)"></td><td><input class="lb-in" style="width:52px;min-width:46px;" value="${esc(i.mu)}" oninput="lbGuruSet(${i.gur},'u',this.value)"></td><td><button class="btn btn-outline btn-sm" title="Hapus" onclick="lbGuruDel(${i.gur})">✕</button></td></tr>`;
       return `<div class="sec"><div class="st">${esc(s.t)}</div><p class="small-muted" style="margin:0 0 6px;">Nama, jumlah, dan satuan bisa diubah. Jumlah terisi otomatis dari Data PTK bila belum Anda ubah. Klik Simpan setelah selesai.</p><table class="kv"><tr><td class="small-muted">Nama</td><td class="small-muted">Jumlah</td><td class="small-muted">Satuan</td><td></td></tr>${s.rows.map(row).join('')}</table>
         <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap;"><button class="btn btn-teal btn-sm" onclick="lbGuruAdd()">+ Tambah Baris</button><button class="btn btn-outline btn-sm" onclick="lbGuruReset()">Kembalikan Bawaan</button></div></div>`; }
     if(s.t.startsWith('D.') && !ro){
-      const row = i=>`<tr><td style="white-space:nowrap;">${i.mob+1}.</td><td><input class="lb-in" style="min-width:130px;" placeholder="Nama mobiler" value="${esc(i.mn)}" oninput="lbMobSet(${i.mob},'n',this.value)"></td><td><input class="lb-in" style="width:56px;text-align:center;min-width:50px;" value="${esc(i.v)}" oninput="lbSdSet('${esc(i.k)}',this.value)"></td><td><input class="lb-in" style="width:52px;min-width:46px;" value="${esc(i.mu)}" oninput="lbMobSet(${i.mob},'u',this.value)"></td><td><button class="btn btn-outline btn-sm" title="Hapus" onclick="lbMobDel(${i.mob})">✕</button></td></tr>`;
+      const row = i=>`<tr><td style="white-space:nowrap;">${i.mob+1}.</td><td><input class="lb-in" style="min-width:130px;" placeholder="Nama mobiler" value="${esc(i.mn)}" oninput="lbMobSet(${i.mob},'n',this.value)"></td><td><input class="${lbCls(i.k,i.auto)}" style="width:56px;text-align:center;min-width:50px;" value="${esc(i.v)}" oninput="lbSdSet('${esc(i.k)}',this.value)"></td><td><input class="lb-in" style="width:52px;min-width:46px;" value="${esc(i.mu)}" oninput="lbMobSet(${i.mob},'u',this.value)"></td><td><button class="btn btn-outline btn-sm" title="Hapus" onclick="lbMobDel(${i.mob})">✕</button></td></tr>`;
       return `<div class="sec"><div class="st">${esc(s.t)}</div><p class="small-muted" style="margin:0 0 6px;">Nama, jumlah, dan satuan bisa diubah. Klik Simpan setelah selesai.</p><table class="kv"><tr><td></td><td class="small-muted">Nama</td><td class="small-muted">Jumlah</td><td class="small-muted">Satuan</td><td></td></tr>${s.rows.map(row).join('')}</table>
         <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap;"><button class="btn btn-teal btn-sm" onclick="lbMobAdd()">+ Tambah Mobiler</button><button class="btn btn-outline btn-sm" onclick="lbMobReset()">Kembalikan Bawaan</button></div></div>`; }
     if(s.t.startsWith('D.')){ const h = Math.ceil(s.rows.length/2);
@@ -2323,7 +2335,7 @@ function lbSdBodyHtml(school, L, ro){
     <div class="sdgrid"><div class="sdL">${lbSdTableHtml(M, ro)}</div><div class="sdR">${lbSdSideHtml(items, ro)}</div></div>
     <div class="sec" style="margin-top:10px;"><div class="st">CATATAN :</div>${ro ? `<div style="white-space:pre-wrap;min-height:40px;">${esc(L.sd.v.catatan||'')}</div>` : `<textarea class="lb-in" style="min-height:70px;background:#FFFBEF;" oninput="lbSdSet('catatan',this.value)">${esc(L.sd.v.catatan||'')}</textarea>`}</div>`;
 }
-function lbIn(L,k,auto,ro,style){ const v = lbV(L,k,auto); return ro ? esc(v) : `<input class="lb-in" style="${style||''}" value="${esc(v)}" oninput="lbSdSet('${k}',this.value)">`; }
+function lbIn(L,k,auto,ro,style){ const v = lbV(L,k,auto); return ro ? esc(v) : `<input class="${lbCls(k,auto)}" style="${style||''}" value="${esc(v)}" oninput="lbSdSet('${k}',this.value)">`; }
 
 function laporanSdPage(){
   const school = mySchool(); if(!school) return '<div class="empty">Sekolah tidak ditemukan untuk akun ini.</div>';
@@ -2334,7 +2346,12 @@ function laporanSdPage(){
       <button class="btn btn-primary btn-sm" onclick="lbPrint()">🖨️ Cetak / PDF</button>
       <button class="btn btn-outline btn-sm" onclick="lbExcel()">📥 Unduh Excel</button>
       <span id="lb-msg" class="small-muted"></span></div>
-    <p class="small-muted" style="margin:10px 0 0;">Terisi otomatis dari <strong>Data Siswa</strong> (termasuk Siswa Masuk/Keluar) dan <strong>Data PTK</strong>. Kolom <span style="background:#FFFBEF;border:1px dashed #d9a441;padding:0 6px;">kuning</span> diisi/diubah manual. Klik <strong>Simpan</strong> agar tersimpan dan total terhitung ulang.</p></div>
+    <div class="lb-leg">
+      <div><span class="chip" style="background:#EAF6EF;border:1px solid #6fb08f;"></span><strong>Otomatis</strong> — dari Data Siswa / Data PTK, dihitung ulang tiap bulan</div>
+      <div><span class="chip" style="background:#EAF2FB;border:1px solid #7da7d9;"></span><strong>Tetap</strong> — dilanjutkan dari bulan lalu, ubah bila berbeda</div>
+      <div><span class="chip" style="background:#FFF1DC;border:1px solid #e08a1e;"></span><strong>Diubah</strong> — Anda ubah di bulan ini (lanjut ke bulan berikutnya)</div>
+      <div><span class="chip" style="background:#FFFBEF;border:1px dashed #d9a441;"></span><strong>Perlu diisi</strong> — masih kosong</div></div>
+    <p class="small-muted" style="margin:8px 0 0;">Klik <strong>Simpan</strong> agar isian tersimpan dan warna/total terhitung ulang.</p></div>
   <div class="card sdpage">${lbSdBodyHtml(school, L, false)}</div>`;
 }
 function lbPrint(){
