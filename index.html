@@ -309,8 +309,31 @@ function makeFirebaseClient(app){
       },
       signUp: async({email,password,options})=>{
         try{
-          const c = await fbAuth.createUserWithEmailAndPassword(email,password);
           const m = (options&&options.data)||{};
+          const key = m.username_key || null;
+          const ukRef = key ? db.collection('usernames').doc(key) : null;
+          const prior = ukRef ? await ukRef.get().then(x=>x.exists?x.data():null).catch(()=>null) : null;
+          if(prior && prior.status==='active') return {data:{user:null, session:null}, error:{message:'User already registered'}};
+          const released = !!(prior && prior.status==='released');
+          // username yang sudah dilepas: akun Auth lamanya masih ada, jadi pakai alamat email baru
+          const useEmail = released ? (key+'.'+Math.random().toString(36).slice(2,8)+'@ptk.local') : email;
+          let c;
+          try{ c = await fbAuth.createUserWithEmailAndPassword(useEmail,password); }
+          catch(e1){
+            if(e1.code!=='auth/email-already-in-use' || released) throw e1;
+            // sisa akun yang profilnya sudah dihapus Admin: pakai ulang bila kata sandinya sama
+            try{ c = await fbAuth.signInWithEmailAndPassword(useEmail,password); }catch(_){ throw e1; }
+            const ps = await db.collection('profiles').doc(c.user.uid).get();
+            if(ps.exists){ await fbAuth.signOut(); throw e1; }
+          }
+          if(ukRef){
+            try{ await ukRef.set({username:key, uid:c.user.uid, email:useEmail, status:'active', created_at:iso()}); }
+            catch(e2){
+              console.warn('Klaim username gagal:', e2.message);
+              try{ await c.user.delete(); }catch(_){ await fbAuth.signOut(); }
+              return {data:{user:null, session:null}, error:{message:'User already registered'}};
+            }
+          }
           await db.collection('profiles').doc(c.user.uid).set(clean({
             id:c.user.uid, name:m.name, role:m.role||'operator', status:'pending', school_id:null,
             npsn:m.npsn||null, wilayah:m.wilayah||null, instansi:m.instansi||null, created_at:iso() }));
@@ -444,6 +467,8 @@ function fmtDateTime(iso){
 // Username -> alamat email semu, agar pengguna cukup mengingat "username",
 // sementara Firebase Auth tetap bekerja dengan kredensial yang benar-benar aman.
 function toEmail(username){ return username.trim().toLowerCase().replace(/[^a-z0-9._-]/g,'') + '@ptk.local'; }
+// Kunci username (untuk tabel pemetaan username -> email, supaya username akun yang sudah dihapus bisa dipakai lagi)
+function usernameKey(username){ return username.trim().toLowerCase().replace(/[^a-z0-9._-]/g,''); }
 
 /* ------------------------------- app state -------------------------------- */
 const APP = {
@@ -635,8 +660,18 @@ async function doLogin(e){
   const username = document.getElementById('li-username').value.trim();
   const password = document.getElementById('li-password').value;
   // Boleh mengetik username (mis. "budi") atau alamat email lengkap (bila akun dibuat manual dengan email asli)
-  const loginEmail = username.includes('@') ? username.trim().toLowerCase() : toEmail(username);
+  let loginEmail, mapKey = null, backfill = false;
+  if(username.includes('@')) loginEmail = username.trim().toLowerCase();
+  else {
+    mapKey = usernameKey(username);
+    const {data:um} = await sb.from('usernames').select('*').eq('id', mapKey).maybeSingle();
+    if(um && um.status==='released'){ APP.authMsg={type:'error', text:'Username atau kata sandi salah.'}; render(); return; }
+    if(um && um.email) loginEmail = um.email;
+    else { loginEmail = toEmail(username); backfill = !um; }
+  }
   let {error} = await sb.auth.signInWithPassword({email: loginEmail, password});
+  // pemetaan username bisa menunjuk email lain: coba juga alamat bawaan (akun lama)
+  if(error && error.message==='Invalid login credentials' && mapKey && loginEmail!==toEmail(username)) ({error} = await sb.auth.signInWithPassword({email: toEmail(username), password}));
   // Keyboard HP sering menambah spasi di ujung: coba sekali lagi tanpa spasi
   if(error && error.message==='Invalid login credentials' && password!==password.trim()) ({error} = await sb.auth.signInWithPassword({email: loginEmail, password: password.trim()}));
   if(error){
@@ -651,6 +686,8 @@ async function doLogin(e){
     APP.authMsg={type:'error', text}; render(); return; }
   const profile = await fetchMyProfile();
   if(!profile){ APP.authMsg={type:'error', text:'Profil pengguna tidak ditemukan. Hubungi Admin.'}; await sb.auth.signOut(); render(); return; }
+  // Akun lama (dibuat sebelum ada pemetaan username): catat sekali agar username-nya terlindungi & bisa dilepas saat akun dihapus
+  if(backfill && mapKey){ sb.from('usernames').insert({id:mapKey, username:mapKey, uid:profile.id, email:loginEmail, status:'active'}).then(r=>{ if(r.error) console.warn('Backfill username:', r.error.message); }); }
   if(profile.status !== 'approved'){
     let text = 'Akun Anda belum dapat digunakan untuk masuk.';
     if(profile.status==='pending') text = 'Akun Pengawas Anda masih menunggu persetujuan Admin.';
@@ -680,7 +717,8 @@ async function doRegister(e){
   const password = document.getElementById('rg-password').value;
   if(!name || !username || !password){ APP.authMsg={type:'error', text:'Lengkapi semua kolom wajib.'}; render(); return; }
   const email = toEmail(username);
-  const meta = {name, role};
+  const meta = {name, role, username_key: usernameKey(username)};
+  if(!meta.username_key){ APP.authMsg={type:'error', text:'Username hanya boleh berisi huruf, angka, titik, garis bawah, atau strip.'}; render(); return; }
   let schoolName, npsn, jenjang, pengawasId, ksSchool, claimSchool = null;
   if(role==='operator'){
     pengawasId = document.getElementById('rg-pengawas').value || null;
@@ -1164,6 +1202,11 @@ async function adminDeleteUser(userId, userName){
     alert('Akun tidak terhapus. Kemungkinan besar aturan keamanan (RLS) di Firebase belum mengizinkan aksi DELETE pada tabel profiles untuk role Admin. Silakan periksa policy RLS tabel "profiles" di dashboard Firebase.');
     return;
   }
+  // Lepas username akun yang dihapus supaya bisa dipakai lagi oleh siapa pun
+  try{
+    const {data:maps} = await sb.from('usernames').select('*').eq('uid', userId);
+    for(const mp of (maps||[])){ await sb.from('usernames').update({status:'released'}).eq('id', mp.id); }
+  }catch(e){ console.warn('Gagal melepas username:', e); }
   // Lepaskan sekolah dari operator yang dihapus (data sekolah tidak disentuh) agar bisa diambil alih operator baru
   if(!target || target.role==='operator'){
     const {error:relErr} = await sb.from('schools').update({operator_id:null}).eq('operator_id', userId);
@@ -1229,7 +1272,7 @@ async function saveNewAccountModal(){
     ksSchool = foundSchool;
   }
   const temp = makeTempClient();
-  const {data, error} = await temp.auth.signUp({email: toEmail(username), password, options:{data:{name, role: (role==='admin' ? 'operator' : role)}}});
+  const {data, error} = await temp.auth.signUp({email: toEmail(username), password, options:{data:{name, role: (role==='admin' ? 'operator' : role), username_key: usernameKey(username)}}});
   if(error){
     APP.modal.error = error.message.includes('already') ? 'Username sudah digunakan.' : 'Gagal membuat akun: '+error.message;
     render(); return;
