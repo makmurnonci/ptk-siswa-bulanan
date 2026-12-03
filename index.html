@@ -1651,11 +1651,11 @@ function studentMatrixHtml(classes, religions, counts, rombel, editable){
     const cells = classes.map(c=>{
       const cell = counts[c.key+'|'+r.key] || {male:0,female:0};
       totalM += cell.male||0; totalF += cell.female||0;
-      if(editable) return `<td><input type="number" min="0" class="stu-input" id="stu-m-${c.key}-${r.key}" value="${cell.male||0}" style="width:56px;"></td><td><input type="number" min="0" class="stu-input" id="stu-f-${c.key}-${r.key}" value="${cell.female||0}" style="width:56px;"></td>`;
+      if(editable) return `<td><input type="number" min="0" class="stu-input" id="stu-m-${c.key}-${r.key}" data-r="${esc(r.key)}" data-g="m" oninput="stuRecalc()" value="${cell.male||0}" style="width:56px;"></td><td><input type="number" min="0" class="stu-input" id="stu-f-${c.key}-${r.key}" data-r="${esc(r.key)}" data-g="f" oninput="stuRecalc()" value="${cell.female||0}" style="width:56px;"></td>`;
       return `<td>${cell.male||0}</td><td>${cell.female||0}</td>`;
     }).join('');
     grandM += totalM; grandF += totalF;
-    return `<tr><td>${esc(r.label)}</td>${cells}<td><strong>${totalM}</strong></td><td><strong>${totalF}</strong></td></tr>`;
+    return `<tr><td>${esc(r.label)}</td>${cells}<td><strong id="stu-tm-${esc(r.key)}">${totalM}</strong></td><td><strong id="stu-tf-${esc(r.key)}">${totalF}</strong></td></tr>`;
   }).join('');
   const rombelCells = classes.map(c=>{
     const val = rombel[c.key]||0;
@@ -1663,8 +1663,19 @@ function studentMatrixHtml(classes, religions, counts, rombel, editable){
     return `<td colspan="2">${val}</td>`;
   }).join('');
   const footerRow = `<tr><td><strong>Jumlah Rombel</strong></td>${rombelCells}<td colspan="2"></td></tr>`;
-  const totalRow = `<tr><td><strong>Total Keseluruhan</strong></td><td colspan="${classes.length*2}"></td><td><strong>${grandM}</strong></td><td><strong>${grandF}</strong></td></tr>`;
+  const totalRow = `<tr><td><strong>Total Keseluruhan</strong></td><td colspan="${classes.length*2}"></td><td><strong id="stu-gm">${grandM}</strong></td><td><strong id="stu-gf">${grandF}</strong></td></tr>`;
   return `<div class="table-scroll"><table>${header1}${header2}<tbody>${bodyRows}${footerRow}${totalRow}</tbody></table></div>`;
+}
+function stuRecalc(){
+  const tot = {}; let gm=0, gf=0;
+  document.querySelectorAll('input.stu-input[data-r]').forEach(el=>{
+    const n = parseInt(el.value,10)||0, r = el.dataset.r, g = el.dataset.g;
+    (tot[r] = tot[r]||{m:0,f:0})[g] += n; if(g==='m') gm += n; else gf += n; });
+  Object.keys(tot).forEach(r=>{
+    const a = document.getElementById('stu-tm-'+r), b = document.getElementById('stu-tf-'+r);
+    if(a) a.textContent = tot[r].m; if(b) b.textContent = tot[r].f; });
+  const A = document.getElementById('stu-gm'), B = document.getElementById('stu-gf');
+  if(A) A.textContent = gm; if(B) B.textContent = gf;
 }
 function readStudentMatrixFromDom(classes, religions){
   const counts = {}, rombel = {};
@@ -2195,8 +2206,8 @@ function lbSdModel(school, L){
   const cls = APP.studentClasses[school.jenjang]||[], rel = APP.studentReligions[school.jenjang]||[];
   const blank = ()=>{ const o={}; cls.forEach(c=>o[c.key]={l:0,p:0}); return o; };
   const sumC = (list,f)=>{ const o=blank(); (list||[]).filter(f).forEach(r=>{ const t=o[r.class_key]; if(t){ t.l+=lbN(r.male); t.p+=lbN(r.female); } }); return o; };
-  const mk = m=>{ const o=blank(); cls.forEach(c=>{ const x=(m||{})[c.key]||{}; o[c.key]={l:lbN(x.l),p:lbN(x.p)}; }); return o; };
-  const cur = sumC(L.cnt,()=>true), prev = sumC(L.cntPrev,()=>true), mas = mk(L.mut.masuk), kel = mk(L.mut.keluar);
+  const mk = kind=>{ const o=blank(); cls.forEach(c=>{ const x=mutClassSum(L.mut, kind, c.key); o[c.key]={l:x.l,p:x.p}; }); return o; };
+  const cur = sumC(L.cnt,()=>true), prev = sumC(L.cntPrev,()=>true), mas = mk('masuk'), kel = mk('keluar');
   const hari = lbN(lbV(L,'hari')), rows = [];
   const lp = (a,b,get,kf)=>{ let tl=0,tp=0; const cells=[];
     cls.forEach(c=>{ const x=get(c.key); let l=x.l, p=x.p; const kl=kf&&kf(c.key,'L'), kp=kf&&kf(c.key,'P');
@@ -2322,22 +2333,76 @@ function lbExcel(){
 }
 // ---- Siswa masuk / keluar tiap bulan (dibuka dari menu Data Siswa) ----
 function mutToggle(){ APP.mutOpen = !APP.mutOpen; render(); }
-function mutSet(kind, ck, g, v){ const m = APP.opMut = APP.opMut || {masuk:{},keluar:{}}; ((m[kind] = m[kind]||{})[ck] = m[kind][ck]||{})[g] = v===''?'':Number(v); }
-async function mutSave(){
-  const school = mySchool(), m = APP.opMut || {masuk:{},keluar:{}}, el = document.getElementById('mut-msg');
-  if(el) el.textContent = 'Menyimpan…';
-  const r = await sb.from('siswa_mutasi').upsert({school_id:school.id, period:APP.opMonth, masuk:m.masuk||{}, keluar:m.keluar||{}, updated_at:new Date().toISOString()}, {onConflict:'school_id,period'});
-  if(el) el.textContent = r.error ? 'Gagal: '+r.error.message : 'Tersimpan ✓';
+// Format data: opMut.masuk[kelas][agama] = {l,p}. Data lama (tanpa agama) berbentuk masuk[kelas] = {l,p} dan tetap dihitung.
+function mutClassSum(m, kind, ck){
+  const e = ((m||{})[kind]||{})[ck] || {}; let l = 0, p = 0;
+  if(e.l!==undefined || e.p!==undefined){ l += lbN(e.l); p += lbN(e.p); }
+  Object.keys(e).forEach(k=>{ if(k==='l'||k==='p') return; const x = e[k]||{}; l += lbN(x.l); p += lbN(x.p); });
+  return {l,p};
 }
-function mutasiCardHtml(classes, locked){
+function mutGet(kind, ck, rk, g){
+  const e = (((APP.opMut||{})[kind]||{})[ck]||{})[rk]; const v = e ? e[g] : undefined;
+  return (v===undefined || v===null || v==='') ? 0 : (Number(v)||0);
+}
+// Mengisi siswa masuk/keluar langsung menyesuaikan jumlah siswa (kelas × agama × L/P) bulan itu: masuk = tambah, keluar = kurang
+function mutSet(kind, ck, rk, g, v){
+  const m = APP.opMut = APP.opMut || {masuk:{},keluar:{}};
+  const old = mutGet(kind, ck, rk, g);
+  const nv = (v==='') ? '' : Math.max(0, parseInt(v,10)||0);
+  const kk = (m[kind] = m[kind] || {}); const kc = (kk[ck] = kk[ck] || {}); (kc[rk] = kc[rk] || {})[g] = nv;
+  const delta = (nv==='' ? 0 : nv) - old;
+  if(delta && !APP.opStuCarryForward){
+    const f = g==='l' ? 'male' : 'female';
+    const el = document.getElementById('stu-'+(g==='l'?'m':'f')+'-'+ck+'-'+rk);
+    const cell = (APP.opStuCounts[ck+'|'+rk] = APP.opStuCounts[ck+'|'+rk] || {male:0,female:0});
+    const cur = el ? (parseInt(el.value,10)||0) : (cell[f]||0);
+    const raw = cur + (kind==='masuk' ? delta : -delta), nxt = Math.max(0, raw);
+    if(el) el.value = nxt; cell[f] = nxt; stuRecalc();
+    const msg = document.getElementById('mut-msg');
+    if(msg) msg.textContent = raw<0 ? 'Perhatian: siswa keluar melebihi jumlah siswa yang ada (dibatasi 0).' : 'Jumlah siswa di tabel ikut berubah — klik Simpan.';
+  }
+  mutRecalc();
+}
+function mutRecalc(){
+  const school = mySchool(); if(!school) return;
+  const classes = APP.studentClasses[school.jenjang]||[], religions = APP.studentReligions[school.jenjang]||[];
+  ['masuk','keluar'].forEach(kind=>{
+    let gl = 0, gp = 0;
+    religions.forEach(r=>{ let tl = 0, tp = 0;
+      classes.forEach(c=>{ tl += mutGet(kind,c.key,r.key,'l'); tp += mutGet(kind,c.key,r.key,'p'); });
+      gl += tl; gp += tp;
+      const a = document.getElementById(`mt-${kind}-${r.key}-l`), b = document.getElementById(`mt-${kind}-${r.key}-p`);
+      if(a) a.textContent = tl; if(b) b.textContent = tp; });
+    const A = document.getElementById(`mt-${kind}-all-l`), B = document.getElementById(`mt-${kind}-all-p`);
+    if(A) A.textContent = gl; if(B) B.textContent = gp;
+  });
+}
+async function mutSave(){
+  const el = document.getElementById('mut-msg'); if(el) el.textContent = 'Menyimpan…';
+  await operatorSaveStudentData();
+}
+function mutasiCardHtml(classes, religions, locked){
   const m = APP.opMut || {masuk:{},keluar:{}};
-  const inp = (kind,ck,g)=>{ const v = ((m[kind]||{})[ck]||{})[g]; const s = (v===undefined||v===null)?'':v;
-    return locked ? esc(s===''?'-':s) : `<input class="lb-in" type="number" min="0" style="width:64px;text-align:center;" value="${esc(s)}" oninput="mutSet('${kind}','${esc(ck)}','${g}',this.value)">`; };
+  if(classes.length===0 || religions.length===0) return '';
+  let legacy = 0; classes.forEach(c=>['masuk','keluar'].forEach(k=>{ const e = ((m[k]||{})[c.key])||{}; legacy += lbN(e.l)+lbN(e.p); }));
+  const inp = (kind,ck,rk,g)=>{ const v = (((m[kind]||{})[ck]||{})[rk]||{})[g]; const s = (v===undefined||v===null)?'':v;
+    return locked ? esc(s===''?'-':s) : `<input class="lb-in" type="number" min="0" style="width:52px;text-align:center;" value="${esc(s)}" oninput="mutSet('${kind}','${esc(ck)}','${esc(rk)}','${g}',this.value)">`; };
+  const tbl = (kind, title)=>{
+    let gl = 0, gp = 0;
+    const head1 = `<tr><th rowspan="2" style="vertical-align:bottom;">Agama</th>${classes.map(c=>`<th colspan="2" style="text-align:center;">${esc(c.label)}</th>`).join('')}<th colspan="2" style="text-align:center;">Total</th></tr>`;
+    const head2 = `<tr>${classes.map(()=>'<th>L</th><th>P</th>').join('')}<th>L</th><th>P</th></tr>`;
+    const rows = religions.map(r=>{ let tl = 0, tp = 0;
+      const cells = classes.map(c=>{ tl += mutGet(kind,c.key,r.key,'l'); tp += mutGet(kind,c.key,r.key,'p'); return `<td>${inp(kind,c.key,r.key,'l')}</td><td>${inp(kind,c.key,r.key,'p')}</td>`; }).join('');
+      gl += tl; gp += tp;
+      return `<tr><td>${esc(r.label)}</td>${cells}<td><strong id="mt-${kind}-${esc(r.key)}-l">${tl}</strong></td><td><strong id="mt-${kind}-${esc(r.key)}-p">${tp}</strong></td></tr>`; }).join('');
+    const foot = `<tr><td><strong>Jumlah</strong></td><td colspan="${classes.length*2}"></td><td><strong id="mt-${kind}-all-l">${gl}</strong></td><td><strong id="mt-${kind}-all-p">${gp}</strong></td></tr>`;
+    return `<h4 style="margin:14px 0 6px;">${title}</h4><div class="table-scroll"><table><thead>${head1}${head2}</thead><tbody>${rows}${foot}</tbody></table></div>`; };
   return `<div class="card" style="background:#FBFAF6;margin-bottom:14px;"><h3 style="margin-top:0;">👥 Siswa Masuk &amp; Keluar — ${esc(monthLabel(APP.opMonth))}</h3>
-    <p class="small-muted">Isi jumlah siswa yang <strong>masuk</strong> (baru/pindahan) dan <strong>keluar</strong> (pindah/putus sekolah) pada bulan ini, per kelas. Angka ini tampil di Laporan Bulanan.</p>
-    <div class="table-scroll"><table><thead><tr><th>Kelas</th><th>Masuk L</th><th>Masuk P</th><th>Keluar L</th><th>Keluar P</th></tr></thead><tbody>
-    ${classes.map(c=>`<tr><td>${esc(c.label)}</td><td>${inp('masuk',c.key,'l')}</td><td>${inp('masuk',c.key,'p')}</td><td>${inp('keluar',c.key,'l')}</td><td>${inp('keluar',c.key,'p')}</td></tr>`).join('')}</tbody></table></div>
-    ${locked ? '' : '<button class="btn btn-gold btn-sm" style="margin-top:10px;" onclick="mutSave()">Simpan Siswa Masuk/Keluar</button>'} <span id="mut-msg" class="small-muted"></span></div>`;
+    <p class="small-muted">Isi jumlah siswa yang <strong>masuk</strong> (baru/pindahan) dan <strong>keluar</strong> (pindah/putus sekolah) pada bulan ini, per <strong>agama</strong>, <strong>kelas</strong>, dan <strong>L/P</strong>. Jumlah siswa di tabel bawah <strong>otomatis ditambah/dikurangi</strong>, dan setelah <strong>Simpan</strong> angkanya langsung tampil di Laporan Bulanan bulan ini.</p>
+    ${APP.opStuCarryForward ? '<div class="note-box" style="margin-bottom:10px;">Data bulan ini belum ada. Klik <strong>Lanjutkan Data Bulan Itu ke Bulan Ini</strong> di atas — jumlah siswa akan dihitung dari bulan lalu + masuk − keluar yang Anda isi di sini.</div>' : ''}
+    ${legacy>0 ? '<div class="note-box" style="margin-bottom:10px;">Ada data masuk/keluar lama yang diisi per kelas tanpa agama. Angkanya tetap dihitung di Laporan Bulanan.</div>' : ''}
+    ${tbl('masuk','Siswa Masuk')}${tbl('keluar','Siswa Keluar')}
+    ${locked ? '' : '<button class="btn btn-gold btn-sm" style="margin-top:12px;" onclick="mutSave()">Simpan Siswa Masuk/Keluar &amp; Jumlah Siswa</button>'} <span id="mut-msg" class="small-muted">${esc(APP.opSaveMsg||'')}</span></div>`;
 }
 
 function laporanPage(){ return lbTabs() + (lbTabNow()==='sd' ? laporanSdPage() : laporanGuruPage()); }
@@ -2794,13 +2859,13 @@ function operatorStudentSection(school){
     ${status.status==='revisi' ? `<div class="note-box revisi" style="margin-bottom:14px;"><strong>Saran Perbaikan dari Pengawas:</strong><br>${esc(status.catatan||'-')}</div>` : ''}
     ${status.status==='terverifikasi' ? `<div class="note-box" style="margin-bottom:14px; background:#E9F4EF; border-color:rgba(47,122,99,0.3); color:var(--teal);"><span class="stamp-badge">✓ Terverifikasi</span> oleh ${esc(status.verified_by||'-')} pada ${fmtDateTime(status.verified_at)}</div>` : ''}
     ${status.status==='diajukan' ? `<div class="note-box">Data telah diajukan dan menunggu verifikasi Pengawas. Anda masih bisa mengubah data selama belum diverifikasi; perubahan akan langsung terlihat oleh Pengawas.</div>` : ''}
-    ${APP.mutOpen ? mutasiCardHtml(classes, locked) : ''}
+    ${APP.mutOpen ? mutasiCardHtml(classes, religions, locked) : ''}
     ${studentMatrixHtml(classes, religions, APP.opStuCounts, APP.opStuRombel, !locked)}
   </div>`;
 }
 
 async function opChangeMonth(v){
-  APP.editingPtkRowId = null;
+  APP.editingPtkRowId = null; APP.opSaveMsg = '';
   await loadOperatorMonth(v);
   await loadOperatorStudentMonth(v);
   render();
@@ -2840,7 +2905,11 @@ async function findPreviousStudentMonthData(schoolId, fromMonth){
 async function operatorApplyStudentCarryForward(){
   if(!APP.opStuCarryForward) return;
   const school = mySchool();
-  const countRows = APP.opStuCarryForward.counts.map(c=>({school_id: school.id, period: APP.opMonth, class_key: c.class_key, religion_key: c.religion_key, male: c.male, female: c.female}));
+  const mm = APP.opMut || {masuk:{},keluar:{}};
+  await sb.from('siswa_mutasi').upsert({school_id:school.id, period:APP.opMonth, masuk:mm.masuk||{}, keluar:mm.keluar||{}, updated_at:new Date().toISOString()}, {onConflict:'school_id,period'});
+  const countRows = APP.opStuCarryForward.counts.map(c=>({school_id: school.id, period: APP.opMonth, class_key: c.class_key, religion_key: c.religion_key,
+    male: Math.max(0, (c.male||0) + mutGet('masuk',c.class_key,c.religion_key,'l') - mutGet('keluar',c.class_key,c.religion_key,'l')),
+    female: Math.max(0, (c.female||0) + mutGet('masuk',c.class_key,c.religion_key,'p') - mutGet('keluar',c.class_key,c.religion_key,'p'))}));
   const rombelRows = APP.opStuCarryForward.rombel.map(r=>({school_id: school.id, period: APP.opMonth, class_key: r.class_key, rombel: r.rombel}));
   if(countRows.length>0) await sb.from('student_counts').upsert(countRows, {onConflict:'school_id,period,class_key,religion_key'});
   if(rombelRows.length>0) await sb.from('student_rombel').upsert(rombelRows, {onConflict:'school_id,period,class_key'});
@@ -2862,6 +2931,9 @@ async function operatorSaveStudentData(){
   const rombelRows = classes.map(c=>({school_id: school.id, period: APP.opMonth, class_key: c.key, rombel: rombel[c.key]}));
   await sb.from('student_counts').upsert(countRows, {onConflict:'school_id,period,class_key,religion_key'});
   await sb.from('student_rombel').upsert(rombelRows, {onConflict:'school_id,period,class_key'});
+  const mm = APP.opMut || {masuk:{},keluar:{}};
+  const rm = await sb.from('siswa_mutasi').upsert({school_id:school.id, period:APP.opMonth, masuk:mm.masuk||{}, keluar:mm.keluar||{}, updated_at:new Date().toISOString()}, {onConflict:'school_id,period'});
+  APP.opSaveMsg = rm.error ? 'Gagal simpan siswa masuk/keluar: '+rm.error.message : 'Tersimpan ✓ — Laporan Bulanan bulan ini ikut diperbarui';
   await sb.from('student_submission_status').upsert({school_id: school.id, period: APP.opMonth, status: (APP.opStuStatus&&APP.opStuStatus.status)||'draft'}, {onConflict:'school_id,period'});
   await loadOperatorStudentMonth(APP.opMonth);
   render();
