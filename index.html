@@ -789,28 +789,28 @@ function renderTopbar(){
   </div>`;
 }
 
-// Mengembalikan Promise loader data untuk halaman `p` sesuai role yang aktif, atau null bila halaman
+// Mengembalikan FUNGSI pemuat data (dijalankan hanya saat perlu) untuk halaman `p` sesuai role yang aktif, atau null bila halaman
 // tidak butuh pemuatan data dari server (murni tampilan/state lokal).
 function pageLoader(p){
   const role = APP.user.role;
-  if(p==='dataPTK' && (role==='operator' || role==='kepala_sekolah')) return Promise.all([loadOperatorMonth(APP.opMonth), loadOperatorStudentMonth(APP.opMonth)]);
-  if(p==='riwayat' && (role==='operator' || role==='kepala_sekolah')) return loadOperatorHistory();
-  if(p==='laporan' && (role==='operator' || role==='kepala_sekolah')) return loadLaporan(APP.lbMonth || APP.opMonth);
-  if(p==='laporanSekolah' && role==='admin') return loadAllSchools().then(loadLaporanView);
-  if(p==='laporanSekolah' && role==='pengawas') return loadMyBinaan().then(loadLaporanView);
-  if(p==='verifikasi' && role==='pengawas') return Promise.all([loadPengawasMonth(), loadPengawasStudentMonth()]);
-  if(p==='persetujuan' && role==='pengawas') return loadPengawasPendingUsers();
-  if(p==='dashboard' && role==='pengawas') return Promise.all([loadMyBinaan(), loadPengawasPendingUsers(), loadPengawasPendingCancellations()]);
-  if(p==='dataBinaan' && role==='pengawas') return (APP.pgAllDataType==='siswa' ? loadPengawasAllStudentData() : loadPengawasAllData());
-  if(p==='dashboard' && role==='admin') return Promise.all([loadAllSchools(), loadAllUsersForAdmin(), loadAdminPendingCancellations()]);
-  if(p==='persetujuan' && role==='admin') return loadAllUsersForAdmin();
-  if(p==='pengguna' && role==='admin') return loadAllUsersForAdmin();
-  if(p==='sekolah' && role==='admin') return Promise.all([loadAllSchools(), loadAllUsersForAdmin()]);
-  if(p==='dataSekolah' && role==='admin') return (APP.adminDataType==='siswa' ? loadAdminStudentData() : loadAdminData());
-  if(p==='dashboard' && role==='dinas') return loadAllSchools();
-  if(p==='jelajah' && role==='dinas') return loadAllSchools();
-  if(p==='dataSekolah' && role==='dinas') return (APP.dinasDataAllType==='siswa' ? loadDinasAllStudentData() : loadDinasAllData());
-  if(p==='info') return loadAnnouncements();
+  if(p==='dataPTK' && (role==='operator' || role==='kepala_sekolah')) return ()=>Promise.all([loadOperatorMonth(APP.opMonth), loadOperatorStudentMonth(APP.opMonth)]);
+  if(p==='riwayat' && (role==='operator' || role==='kepala_sekolah')) return ()=>loadOperatorHistory();
+  if(p==='laporan' && (role==='operator' || role==='kepala_sekolah')) return ()=>loadLaporan(APP.lbMonth || APP.opMonth);
+  if(p==='laporanSekolah' && role==='admin') return ()=>loadAllSchools().then(loadLaporanView);
+  if(p==='laporanSekolah' && role==='pengawas') return ()=>loadMyBinaan().then(loadLaporanView);
+  if(p==='verifikasi' && role==='pengawas') return ()=>Promise.all([loadPengawasMonth(), loadPengawasStudentMonth()]);
+  if(p==='persetujuan' && role==='pengawas') return ()=>loadPengawasPendingUsers();
+  if(p==='dashboard' && role==='pengawas') return ()=>Promise.all([loadMyBinaan(), loadPengawasPendingUsers(), loadPengawasPendingCancellations()]);
+  if(p==='dataBinaan' && role==='pengawas') return ()=>(APP.pgAllDataType==='siswa' ? loadPengawasAllStudentData() : loadPengawasAllData());
+  if(p==='dashboard' && role==='admin') return ()=>Promise.all([loadAllSchools(), loadAllUsersForAdmin(), loadAdminPendingCancellations()]);
+  if(p==='persetujuan' && role==='admin') return ()=>loadAllUsersForAdmin();
+  if(p==='pengguna' && role==='admin') return ()=>loadAllUsersForAdmin();
+  if(p==='sekolah' && role==='admin') return ()=>Promise.all([loadAllSchools(), loadAllUsersForAdmin()]);
+  if(p==='dataSekolah' && role==='admin') return ()=>(APP.adminDataType==='siswa' ? loadAdminStudentData() : loadAdminData());
+  if(p==='dashboard' && role==='dinas') return ()=>loadAllSchools();
+  if(p==='jelajah' && role==='dinas') return ()=>loadAllSchools();
+  if(p==='dataSekolah' && role==='dinas') return ()=>(APP.dinasDataAllType==='siswa' ? loadDinasAllStudentData() : loadDinasAllData());
+  if(p==='info') return ()=>loadAnnouncements();
   return null;
 }
 function goPage(p){
@@ -822,14 +822,13 @@ function goPage(p){
   // Data tetap bisa diperbarui manual lewat tombol "🔄 Segarkan" di pojok kanan atas.
   if(APP._loadedPages.has(p)){ render(); return; }
   APP.pageLoading = true; render();
-  loader.then(()=>{ APP._loadedPages.add(p); APP.pageLoading=false; render(); });
+  loader().then(()=>{ APP._loadedPages.add(p); }).catch(e=>{ console.error('Gagal memuat halaman', p, e); }).finally(()=>{ APP.pageLoading=false; render(); });
 }
 async function refreshCurrentPage(){
   const loader = pageLoader(APP.page);
   if(!loader){ return; }
   APP.pageLoading = true; render();
-  await loader;
-  APP._loadedPages.add(APP.page);
+  try{ await loader(); APP._loadedPages.add(APP.page); }catch(e){ console.error('Gagal memuat ulang halaman', e); }
   APP.pageLoading = false;
   render();
 }
