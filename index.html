@@ -2073,16 +2073,19 @@ function lbCell(e, r, school){
 
 async function lbFetch(school, period){
   const pp = lbPrevPeriod(period), q = (t,pr)=>sb.from(t).select('*').eq('school_id', school.id).eq('period', pr);
-  const [a,b,c,d,e,f,g,m,pf] = await Promise.all([
+  const [a,b,c,d,e,f,g,m,pf,h] = await Promise.all([
     q('ptk_records',period).order('created_at'), q('lapor_bulanan',period).maybeSingle(), q('lapor_bulanan','map').maybeSingle(),
     q('student_counts',period), q('student_rombel',period), q('student_counts',pp), q('ptk_records',pp),
-    q('siswa_mutasi',period).maybeSingle(), q('lapor_bulanan','profil').maybeSingle()
+    q('siswa_mutasi',period).maybeSingle(), q('lapor_bulanan','profil').maybeSingle(),
+    sb.from('lapor_bulanan').select('period,sd').eq('school_id', school.id).lt('period', period).order('period')
   ]);
+  const base = Object.assign({}, (pf.data&&pf.data.sdp)||{});
+  (h.data||[]).filter(x=>/^\d{4}-\d{2}$/.test(x.period)).forEach(x=>{ const v = (x.sd&&x.sd.v)||{}; Object.keys(v).forEach(k=>{ if(!LB_MONTHLY.test(k)) base[k] = v[k]; }); });
   const recs = sortRowsByOrder((a.data||[]).map(r=>({id:r.id, ...r.data})));
   const doc = b.data || {}, mp = c.data || {};
   const pw = (APP.approvedPengawasList||[]).find(x=>x.id===school.pengawas_id);
   return { school, period, recs, prevRecs:(g.data||[]).map(r=>({id:r.id, ...r.data})), cnt:d.data||[], rombel:e.data||[], cntPrev:f.data||[],
-           mut: m.data || {masuk:{},keluar:{}}, sd:{v:Object.assign({}, (pf.data&&pf.data.sdp)||{}, (doc.sd&&doc.sd.v)||{})},
+           mut: m.data || {masuk:{},keluar:{}}, sdBase: base, sd:{v:Object.assign({}, base, (doc.sd&&doc.sd.v)||{})},
            ov: doc.ov||{}, sig: Object.assign({pwNama: pw?pw.name:''}, mp.sig||{}, doc.sig||{}),
            map: mp.map || lbGuessMap(APP.instruments[school.jenjang]||[]), showMap:false, ro:false };
 }
@@ -2161,11 +2164,9 @@ async function lbSave(){
   const school = mySchool(), L = APP.lb, msg = document.getElementById('lb-msg');
   if(msg) msg.textContent = 'Menyimpan…';
   const now = new Date().toISOString();
-  const r1 = await sb.from('lapor_bulanan').upsert({school_id:school.id, period:L.period, ov:L.ov, sig:L.sig, sd:{v:L.sd.v}, updated_at:now}, {onConflict:'school_id,period'});
+  const r1 = await sb.from('lapor_bulanan').upsert({school_id:school.id, period:L.period, ov:L.ov, sig:L.sig, sd:{v:lbOwnV(L)}, updated_at:now}, {onConflict:'school_id,period'});
   const r2 = await sb.from('lapor_bulanan').upsert({school_id:school.id, period:'map', map:L.map, sig:{tempat:L.sig.tempat||'', ksNama:L.sig.ksNama||'', ksNip:L.sig.ksNip||'', pwNama:L.sig.pwNama||'', pwNip:L.sig.pwNip||''}, updated_at:now}, {onConflict:'school_id,period'});
-  const pers = {}; Object.keys(L.sd.v).forEach(k=>{ if(LB_PERSIST.test(k)) pers[k]=L.sd.v[k]; });
-  const r3 = await sb.from('lapor_bulanan').upsert({school_id:school.id, period:'profil', sdp:pers, updated_at:now}, {onConflict:'school_id,period'});
-  const err = (r1.error||r2.error||r3.error);
+  const err = (r1.error||r2.error);
   const txt = err ? 'Gagal menyimpan: '+err.message : 'Tersimpan ✓ '+new Date().toLocaleTimeString('id-ID');
   if(lbTabNow()==='sd'){ render(); const m2 = document.getElementById('lb-msg'); if(m2) m2.textContent = txt; } else if(msg) msg.textContent = txt;
 }
@@ -2175,6 +2176,15 @@ const LB_HEAD = `<tr><th rowspan="2">NO.</th><th rowspan="2">NAMA / NIP</th><th 
 /* ===== LAPORAN BULANAN SD — halaman 1 (siswa, gedung, guru, absensi, mobiler) ===== */
 const SD_MOB = ['Lemari','Rak Buku','Meja Guru','Kursi Guru','Bangku u/ 3 murid','Meja u/ 3 murid','Bangku u/ 2 murid','Meja u/ 2 murid','Bangku u/ 4 murid','Meja u/ 4 murid','Papan Tulis','Papan Tulis Lipat','Papan Statistik','Papan Absen Umum','Alat Absen Kelas','Alat Peraga','Alat Olahraga','Alat Pertukangan','Alat Teknik','Kursi Tamu','Mobiler UKS','Mobiler Pustaka'];
 const LB_PERSIST = /^(alamat|kelurahan|kecamatan|kota|kualitas|dibangun|bilik|rPerm|rSemi|rDar|rPinj|mobList$|guruList$|m\d+$)/;
+// Isian yang terisi otomatis dari data (PTK / Data Siswa) dihitung ulang tiap bulan, jadi tidak diteruskan; isian manual lainnya diteruskan
+const LB_MONTHLY = /^(g_total|g_umum|g_agama|g_pjok|g_ing|g_keluar|g_masuk|g_lalu|g_honor|g_sosial|g_pesuruh|g_adm|g_perpus|bilikKurang|abSakit|abIzin|abAlpa|abJml)$/;
+// Yang disimpan per bulan hanya isian yang berbeda dari bulan sebelumnya, supaya perubahan terus berlanjut ke bulan-bulan berikutnya
+function lbOwnV(L){
+  const v = L.sd.v, base = L.sdBase || {}, own = {}, nz = x=> x===undefined ? null : x, same = (a,b)=> JSON.stringify(nz(a))===JSON.stringify(nz(b));
+  Object.keys(v).forEach(k=>{ if(LB_MONTHLY.test(k)){ if(v[k]!==undefined && v[k]!==null && v[k]!=='') own[k]=v[k]; } else if(!same(v[k], base[k])) own[k]=nz(v[k]); });
+  Object.keys(base).forEach(k=>{ if(!(k in v) && !LB_MONTHLY.test(k) && base[k]!==null) own[k]=null; });
+  return own;
+}
 const lbN = x => { const v = parseFloat(String(x).replace(',','.')); return isNaN(v) ? 0 : v; };
 const lbFmt = n => n ? String(n) : '-';
 function lbPrevPeriod(p){ let [y,m] = p.split('-').map(Number); m--; if(m===0){ m=12; y--; } return y+'-'+String(m).padStart(2,'0'); }
