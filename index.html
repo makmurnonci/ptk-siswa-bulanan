@@ -825,6 +825,7 @@ function goPage(p){
   loader().then(()=>{ APP._loadedPages.add(p); }).catch(e=>{ console.error('Gagal memuat halaman', p, e); }).finally(()=>{ APP.pageLoading=false; render(); });
 }
 async function refreshCurrentPage(){
+  APP._lbPrev = null;
   const loader = pageLoader(APP.page);
   if(!loader){ return; }
   APP.pageLoading = true; render();
@@ -2072,7 +2073,6 @@ function lbCell(e, r, school){
 
 // Data PTK bisa memuat foto/PDF (base64) yang sangat besar; laporan tidak memerlukannya, jadi hanya kolom non-berkas yang diambil
 function ptkLiteSel(jenjang){
-  return null; // dinonaktifkan: belum terbukti lebih cepat
   const fs = APP.instruments[jenjang]||[]; if(!fs.length) return null;
   const keys = fs.filter(f=>f.type!=='photo').map(f=>f.key).concat(['_link_id','_order']);
   if(!keys.every(k=>/^[A-Za-z0-9_]+$/.test(k))) return null;
@@ -2080,23 +2080,32 @@ function ptkLiteSel(jenjang){
 }
 const ptkUnlite = (r,lite)=>{ if(!lite) return {id:r.id, ...r.data}; const d = {id:r.id}; lite.keys.forEach(k=>{ const v = r['k_'+k]; if(v!==null && v!==undefined) d[k]=v; }); return d; };
 async function lbFetch(school, period){
-  const lite = ptkLiteSel(school.jenjang);
-  const pp = lbPrevPeriod(period), q = (t,pr)=>sb.from(t).select(t==='ptk_records' && lite ? lite.sel : '*').eq('school_id', school.id).eq('period', pr);
+  const t0 = performance.now(), lite = ptkLiteSel(school.jenjang);
+  const pp = lbPrevPeriod(period), q = (t,pr)=>sb.from(t).select('*').eq('school_id', school.id).eq('period', pr);
+  // Data PTK: ambil tanpa kolom berkas (foto/PDF) agar cepat; bila gagal, otomatis kembali ke pengambilan lengkap
+  const ptkQ = async pr=>{
+    if(lite){ const r = await sb.from('ptk_records').select(lite.sel).eq('school_id', school.id).eq('period', pr).order('created_at');
+      if(!r.error) return (r.data||[]).map(x=>ptkUnlite(x,lite)); console.warn('Pengambilan ringan data PTK gagal, memakai cara lengkap:', r.error.message); }
+    const r2 = await sb.from('ptk_records').select('*').eq('school_id', school.id).eq('period', pr).order('created_at');
+    return (r2.data||[]).map(x=>ptkUnlite(x,null)); };
+  const cacheKey = school.id+'|'+pp;
+  const prevP = (APP._lbPrev && APP._lbPrev.key===cacheKey) ? Promise.resolve(APP._lbPrev.recs) : ptkQ(pp).then(r=>{ APP._lbPrev = {key:cacheKey, recs:r}; return r; });
+  const curP = (period===APP.opMonth && Array.isArray(APP.opRows) && APP.opRows.length && APP._loadedPages.has('dataPTK')) ? Promise.resolve(APP.opRows.map(r=>({...r}))) : ptkQ(period);
   const [a,b,c,d,e,f,g,m,pf,h] = await Promise.all([
-    q('ptk_records',period).order('created_at'), q('lapor_bulanan',period).maybeSingle(), q('lapor_bulanan','map').maybeSingle(),
-    q('student_counts',period), q('student_rombel',period), q('student_counts',pp), q('ptk_records',pp),
+    curP, q('lapor_bulanan',period).maybeSingle(), q('lapor_bulanan','map').maybeSingle(),
+    q('student_counts',period), q('student_rombel',period), q('student_counts',pp), prevP,
     q('siswa_mutasi',period).maybeSingle(), q('lapor_bulanan','profil').maybeSingle(),
     sb.from('lapor_bulanan').select('period,sd').eq('school_id', school.id).lt('period', period).order('period')
   ]);
   const base = Object.assign({}, (pf.data&&pf.data.sdp)||{});
   (h.data||[]).filter(x=>/^\d{4}-\d{2}$/.test(x.period)).forEach(x=>{ const v = (x.sd&&x.sd.v)||{}; Object.keys(v).forEach(k=>{ if(!LB_MONTHLY.test(k)) base[k] = v[k]; }); });
-  const recs = sortRowsByOrder((a.data||[]).map(r=>ptkUnlite(r,lite)));
+  const recs = sortRowsByOrder(a);
   const doc = b.data || {}, mp = c.data || {};
   const pw = (APP.approvedPengawasList||[]).find(x=>x.id===school.pengawas_id);
-  return { school, period, recs, prevRecs:(g.data||[]).map(r=>ptkUnlite(r,lite)), cnt:d.data||[], rombel:e.data||[], cntPrev:f.data||[],
+  return { school, period, recs, prevRecs:g, cnt:d.data||[], rombel:e.data||[], cntPrev:f.data||[],
            mut: m.data || {masuk:{},keluar:{}}, sdBase: base, sd:{v:Object.assign({}, base, (doc.sd&&doc.sd.v)||{})},
            ov: doc.ov||{}, sig: Object.assign({pwNama: pw?pw.name:''}, mp.sig||{}, doc.sig||{}),
-           map: mp.map || lbGuessMap(APP.instruments[school.jenjang]||[]), showMap:false, ro:false };
+           map: mp.map || lbGuessMap(APP.instruments[school.jenjang]||[]), showMap:false, ro:false, _ms: Math.round(performance.now()-t0) };
 }
 async function loadLaporan(month){
   APP.lbMonth = month || APP.lbMonth || currentMonthStr();
