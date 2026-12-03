@@ -324,6 +324,26 @@ const _fbApp = NOT_CONFIGURED ? null : firebase.initializeApp(FIREBASE_CONFIG);
 const sb = NOT_CONFIGURED ? null : makeFirebaseClient(_fbApp);
 
 const JENJANGS = ['TK','SD','SMP'];
+
+/* Kelas tetap per jenjang: TK = Kelas A & B, SMP = Kelas 7, 8, 9 (SD tetap mengikuti pengaturan Admin).
+   Kelas yang sudah ada di database dicocokkan lewat nama/kunci supaya data lama tetap tersambung. */
+const FIXED_CLASSES = {
+  TK:  [{key:'kelas_a', label:'Kelas A', re:/(^|[^a-z0-9])a([^a-z0-9]|$)/i},
+        {key:'kelas_b', label:'Kelas B', re:/(^|[^a-z0-9])b([^a-z0-9]|$)/i}],
+  SMP: [{key:'kelas_7', label:'Kelas 7', re:/(^|[^a-z0-9])(7|vii)([^a-z0-9]|$)/i},
+        {key:'kelas_8', label:'Kelas 8', re:/(^|[^a-z0-9])(8|viii)([^a-z0-9]|$)/i},
+        {key:'kelas_9', label:'Kelas 9', re:/(^|[^a-z0-9])(9|ix)([^a-z0-9]|$)/i}]
+};
+function applyFixedClasses(){
+  Object.keys(FIXED_CLASSES).forEach(j=>{
+    const db = (APP.studentClasses && APP.studentClasses[j]) || [], used = new Set();
+    APP.studentClasses[j] = FIXED_CLASSES[j].map(f=>{
+      const hit = db.find(c=> !used.has(c) && (f.re.test(String(c.label||'')) || f.re.test(String(c.key||''))));
+      if(hit) used.add(hit);
+      return {_id: hit ? hit._id : null, key: hit ? hit.key : f.key, label: f.label, fixed: true};
+    });
+  });
+}
 const STATUS_LABEL = { draft:'Belum Diajukan', diajukan:'Menunggu Verifikasi', terverifikasi:'Terverifikasi', revisi:'Perlu Perbaikan', pembatalan:'Menunggu Persetujuan Pembatalan' };
 const STATUS_BADGE_CLASS = { draft:'badge-draft', diajukan:'badge-diajukan', terverifikasi:'badge-terverifikasi', revisi:'badge-revisi', pembatalan:'badge-pembatalan' };
 
@@ -494,6 +514,7 @@ async function loadStudentInstruments(){
   APP.studentReligions = {TK:[],SD:[],SMP:[]};
   (classes||[]).forEach(c=>{ APP.studentClasses[c.jenjang].push({_id:c.id, key:c.key, label:c.label}); });
   (religions||[]).forEach(r=>{ APP.studentReligions[r.jenjang].push({_id:r.id, key:r.key, label:r.label}); });
+  applyFixedClasses();
 }
 
 async function loadInstruments(){
@@ -1226,6 +1247,19 @@ function fieldTypeLabel(t){
 
 /* ---------------------------- Kelola Instrumen Siswa ---------------------------- */
 function adminStudentInstrumentPage(){
+  const html = adminStudentInstrumentPageBase(), j = APP.adminStudentInstrumentJenjang;
+  if(!FIXED_CLASSES[j]) return html;
+  const h = html.indexOf('<h3 style="margin:0;">Kelas / Kelompok</h3>');
+  if(h<0) return html;
+  const i0 = html.lastIndexOf('<div class="card">', h), i1 = html.indexOf('<div class="card">', h);
+  if(i0<0 || i1<0) return html;
+  const ro = `<div class="card"><h3 style="margin:0 0 6px;">Kelas / Kelompok</h3>
+    <p class="small-muted">Untuk jenjang ${j}, daftar kelas sudah ditetapkan dan tidak dapat diubah: ${FIXED_CLASSES[j].map(f=>'<strong>'+f.label+'</strong>').join(', ')}.</p>
+    ${FIXED_CLASSES[j].map((f,i)=>`<div class="field-row"><div class="idx">${i+1}</div><div class="grow"><strong>${f.label}</strong></div></div>`).join('')}</div>
+  `;
+  return html.slice(0,i0) + ro + html.slice(i1);
+}
+function adminStudentInstrumentPageBase(){
   const j = APP.adminStudentInstrumentJenjang;
   const classes = APP.studentClasses[j];
   const religions = APP.studentReligions[j];
