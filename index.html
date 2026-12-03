@@ -2075,6 +2075,7 @@ function lbCell(e, r, school){
 
 // Data PTK bisa memuat foto/PDF (base64) yang sangat besar; laporan tidak memerlukannya, jadi hanya kolom non-berkas yang diambil
 function ptkLiteSel(jenjang){
+  return null; // dinonaktifkan: belum terbukti lebih cepat
   const fs = APP.instruments[jenjang]||[]; if(!fs.length) return null;
   const keys = fs.filter(f=>f.type!=='photo').map(f=>f.key).concat(['_link_id','_order']);
   if(!keys.every(k=>/^[A-Za-z0-9_]+$/.test(k))) return null;
@@ -2103,7 +2104,9 @@ async function lbFetch(school, period){
 async function loadLaporan(month){
   APP.lbMonth = month || APP.lbMonth || currentMonthStr();
   const school = mySchool(); if(!school){ APP.lb = null; return; }
+  const t0 = performance.now();
   APP.lb = await lbFetch(school, APP.lbMonth);
+  console.log('[waktu] Lapor Bulanan dimuat dalam', Math.round(performance.now()-t0), 'ms');
 }
 // Admin & Pengawas: lihat laporan sekolah mana pun yang menjadi wewenangnya (hanya baca)
 async function loadLaporanView(){
