@@ -451,6 +451,7 @@ const APP = {
   instruments: {TK:[],SD:[],SMP:[]},
   studentClasses: {TK:[],SD:[],SMP:[]}, studentReligions: {TK:[],SD:[],SMP:[]},
   approvedPengawasList: [],
+  vacantSchools: [],
   mySchoolObj: null,
   myBinaanSchools: [],
   pgPendingUsers: [], pgPendingCancellations: [],
@@ -490,7 +491,7 @@ function mount(html){
 async function boot(){
   if(NOT_CONFIGURED){ render(); return; }
   const t0 = performance.now();
-  const [,,,{data:{session}}] = await Promise.all([loadInstruments(), loadStudentInstruments(), loadApprovedPengawasList(), sb.auth.getSession()]);
+  const [,,,{data:{session}}] = await Promise.all([loadInstruments(), loadStudentInstruments(), loadApprovedPengawasList(), sb.auth.getSession(), loadVacantSchools()]);
   console.log('[waktu] data awal dimuat', Math.round(performance.now()-t0), 'ms');
   if(session){
     const profile = await fetchMyProfile();
@@ -526,6 +527,14 @@ async function loadApprovedPengawasList(){
   const {data} = await sb.rpc('list_approved_pengawas');
   APP.approvedPengawasList = data || [];
 }
+/* Sekolah yang belum punya Operator (operator_id kosong) -> ditampilkan sebagai pilihan saat daftar Operator */
+async function loadVacantSchools(){
+  try{
+    const {data, error} = await sb.from('schools').select('*');
+    if(error) console.warn('Daftar sekolah tanpa operator gagal dimuat:', error.message);
+    APP.vacantSchools = (data||[]).filter(s=>!s.operator_id).sort((a,b)=>String(a.name||'').localeCompare(String(b.name||'')));
+  }catch(e){ console.warn('loadVacantSchools:', e); APP.vacantSchools = []; }
+}
 async function fetchMyProfile(){
   const {data:{user}} = await sb.auth.getUser();
   if(!user) return null;
@@ -559,7 +568,29 @@ async function loadMySchool(){
     APP.mySchoolObj = data || null;
     return;
   }
-  const {data} = await sb.from('schools').select('*').eq('operator_id', APP.user.id).maybeSingle();
+  let {data} = await sb.from('schools').select('*').eq('operator_id', APP.user.id).maybeSingle();
+  // Cadangan: sekolah belum tertaut lewat operator_id (mis. penyimpanan saat daftar gagal) -> cari lewat school_id / NPSN di profil
+  if(!data){
+    const tryClaim = async (school)=>{
+      if(!school) return null;
+      if(school.operator_id && school.operator_id!==APP.user.id) return null; // sudah milik operator lain
+      if(!school.operator_id){
+        const {error} = await sb.from('schools').update({operator_id:APP.user.id}).eq('id', school.id);
+        if(error){ console.warn('Gagal menautkan sekolah ke operator:', error.message); }
+        else school.operator_id = APP.user.id;
+      }
+      if(APP.user.school_id!==school.id) await sb.from('profiles').update({school_id:school.id}).eq('id', APP.user.id);
+      return school;
+    };
+    if(APP.user.school_id){
+      const r = await sb.from('schools').select('*').eq('id', APP.user.school_id).maybeSingle();
+      data = await tryClaim(r.data);
+    }
+    if(!data && APP.user.npsn){
+      const r = await sb.from('schools').select('*').eq('npsn', APP.user.npsn).maybeSingle();
+      data = await tryClaim(r.data);
+    }
+  }
   APP.mySchoolObj = data || null;
 }
 async function loadAllSchools(){
@@ -638,6 +669,7 @@ async function logout(){
   APP.user=null; APP.authView='login'; APP.mySchoolObj=null; APP.myBinaanSchools=[]; APP.allSchools=[]; APP.allUsers=[];
   APP._loadedPages = new Set();
   render();
+  loadVacantSchools().then(()=>{ if(!APP.user && APP.authView==='register') render(); });
 }
 
 async function doRegister(e){
@@ -651,14 +683,27 @@ async function doRegister(e){
   const meta = {name, role};
   let schoolName, npsn, jenjang, pengawasId, ksSchool, claimSchool = null;
   if(role==='operator'){
-    jenjang = document.getElementById('rg-jenjang').value;
-    schoolName = document.getElementById('rg-sekolah').value.trim();
-    npsn = document.getElementById('rg-npsn').value.trim();
     pengawasId = document.getElementById('rg-pengawas').value || null;
-    if(!schoolName){ APP.authMsg={type:'error', text:'Nama sekolah wajib diisi.'}; render(); return; }
-    if(!npsn){ APP.authMsg={type:'error', text:'NPSN wajib diisi.'}; render(); return; }
+    const pickedId = (document.getElementById('rg-pick')||{}).value || '';
+    let existingSchool = null;
+    if(pickedId){
+      // Operator memilih sekolah dari daftar "belum ada operator"
+      const {data:ps, error:psErr} = await sb.from('schools').select('*').eq('id', pickedId).maybeSingle();
+      if(psErr) console.warn('Cek sekolah terpilih gagal:', psErr.message);
+      if(!ps){ APP.authMsg={type:'error', text:'Sekolah yang dipilih tidak ditemukan. Muat ulang halaman lalu coba lagi.'}; render(); return; }
+      existingSchool = ps;
+      schoolName = ps.name; npsn = ps.npsn || ''; jenjang = ps.jenjang;
+    } else {
+      jenjang = document.getElementById('rg-jenjang').value;
+      schoolName = document.getElementById('rg-sekolah').value.trim();
+      npsn = document.getElementById('rg-npsn').value.trim();
+      if(!schoolName){ APP.authMsg={type:'error', text:'Nama sekolah wajib diisi.'}; render(); return; }
+      if(!npsn){ APP.authMsg={type:'error', text:'NPSN wajib diisi.'}; render(); return; }
+      const {data:es, error:esErr} = await sb.from('schools').select('*').eq('npsn', npsn).maybeSingle();
+      if(esErr) console.warn('Cek NPSN gagal:', esErr.message);
+      existingSchool = es || null;
+    }
     {
-      const {data:existingSchool} = await sb.from('schools').select('*').eq('npsn', npsn).maybeSingle();
       let vacant = false;
       if(existingSchool){
         vacant = !existingSchool.operator_id;
@@ -670,10 +715,11 @@ async function doRegister(e){
         if(vacant) claimSchool = existingSchool;
       }
       if(existingSchool && !vacant){
-        APP.authMsg={type:'error', text:'NPSN ini sudah terdaftar oleh Operator lain ("'+existingSchool.name+'"). Cukup satu Operator per sekolah, silakan hubungi Admin jika ini keliru.'};
+        APP.authMsg={type:'error', text:'NPSN ini sudah terdaftar oleh Operator lain (\"'+existingSchool.name+'\"). Cukup satu Operator per sekolah, silakan hubungi Admin jika ini keliru.'};
         render(); return;
       }
     }
+    meta.npsn = npsn; // disimpan juga di profil agar sekolah tetap bisa ditemukan saat login
   } else if(role==='kepala_sekolah'){
     npsn = document.getElementById('rg-npsn-ks').value.trim();
     if(!npsn){ APP.authMsg={type:'error', text:'NPSN sekolah wajib diisi.'}; render(); return; }
@@ -701,17 +747,23 @@ async function doRegister(e){
       // Sekolah sudah ada (operator lama dihapus): ambil alih, seluruh data sekolah tetap utuh
       const upd = {operator_id:user.id};
       if(!claimSchool.pengawas_id && pengawasId) upd.pengawas_id = pengawasId;
+      // 1) tautkan di profil dulu (diizinkan rules untuk akun baru) supaya akun tetap bisa bekerja di sekolahnya
+      const {error:pErr} = await sb.from('profiles').update({school_id:claimSchool.id}).eq('id', user.id);
+      if(pErr) console.error('Gagal mengisi school_id profil:', pErr.message);
+      // 2) tandai sekolah sudah punya operator
       const {error:claimErr} = await sb.from('schools').update(upd).eq('id', claimSchool.id);
-      if(!claimErr){
-        await sb.from('profiles').update({school_id:claimSchool.id}).eq('id', user.id);
-      } else {
-        console.error('Gagal mengambil alih sekolah:', claimErr.message);
-        alert('Akun dibuat, namun sekolah belum berhasil ditautkan ke akun Anda. Hubungi Admin untuk menautkan sekolah (menu Sekolah & Penugasan).');
+      if(claimErr || pErr){
+        console.error('Gagal mengambil alih sekolah:', (claimErr||pErr).message);
+        alert('Akun dibuat, namun sekolah belum sepenuhnya tertaut ke akun Anda ('+(claimErr||pErr).message+'). Hubungi Admin untuk menautkan sekolah (menu Sekolah & Penugasan).');
       }
     } else {
       const {data:school, error:schoolErr} = await sb.from('schools').insert({name:schoolName, npsn, jenjang, operator_id:user.id, pengawas_id:pengawasId}).select().single();
       if(!schoolErr && school){
-        await sb.from('profiles').update({school_id:school.id}).eq('id', user.id);
+        const {error:pErr} = await sb.from('profiles').update({school_id:school.id}).eq('id', user.id);
+        if(pErr) console.error('Gagal mengisi school_id profil:', pErr.message);
+      } else {
+        console.error('Gagal menyimpan sekolah:', schoolErr && schoolErr.message);
+        alert('Akun dibuat, namun data sekolah GAGAL disimpan ('+((schoolErr&&schoolErr.message)||'tidak diketahui')+'). Hubungi Admin untuk menautkan sekolah, atau cek aturan (rules) Firestore koleksi schools.');
       }
     }
   } else if(role==='kepala_sekolah'){
@@ -732,7 +784,7 @@ async function doRegister(e){
   await sb.auth.signOut();
   APP.authMsg={type:'ok', text: 'Pendaftaran terkirim. Akun Anda menunggu persetujuan Admin sebelum bisa digunakan untuk masuk.'};
   APP.authView='login';
-  await loadApprovedPengawasList();
+  await Promise.all([loadApprovedPengawasList(), loadVacantSchools()]);
   render();
 }
 
@@ -777,6 +829,25 @@ function renderLoginForm(){
   </form>`;
 }
 
+function vacantOptionsHtml(list, selectedId){
+  return `<option value="">— Sekolah saya belum ada di daftar (isi manual) —</option>` +
+    list.map(sc=>`<option value="${esc(sc.id)}" ${sc.id===selectedId?'selected':''}>${esc((sc.npsn||'tanpa NPSN')+' — '+sc.name+' ('+sc.jenjang+')')}</option>`).join('');
+}
+function onPickSchool(){
+  const picked = (document.getElementById('rg-pick')||{}).value;
+  const manual = document.getElementById('rg-manual');
+  if(manual) manual.style.display = picked ? 'none' : '';
+  ['rg-sekolah','rg-npsn'].forEach(id=>{ const el=document.getElementById(id); if(el) el.required = !picked; });
+}
+function filterVacantPick(q){
+  q = String(q||'').trim().toLowerCase();
+  const sel = document.getElementById('rg-pick'); if(!sel) return;
+  const keep = sel.value;
+  const list = (APP.vacantSchools||[]).filter(sc=>!q || ((sc.npsn||'')+' '+sc.name).toLowerCase().includes(q) || sc.id===keep);
+  sel.innerHTML = vacantOptionsHtml(list, keep);
+  onPickSchool();
+}
+
 function renderRegisterForm(){
   const roleTabs = `
   <div class="pill-row" style="margin-bottom:16px;">
@@ -787,17 +858,25 @@ function renderRegisterForm(){
   </div>`;
   let roleFields = '';
   if(APP.registerRole==='operator'){
+    const vac = APP.vacantSchools || [];
     roleFields = `
-    <div class="field"><label>Jenjang</label><select id="rg-jenjang">${JENJANGS.map(j=>`<option value="${j}">${j}</option>`).join('')}</select></div>
-    <div class="field"><label>Nama Sekolah</label><input id="rg-sekolah" required placeholder="cth. SD Negeri 01 Batam"></div>
-    <div class="field"><label>NPSN <span class="hint">(wajib)</span></label><input id="rg-npsn" required placeholder="cth. 12345678"></div>
+    <div class="field"><label>Pilih Sekolah <span class="hint">(sekolah yang belum punya Operator)</span></label>
+      ${vac.length>8 ? `<input type="text" id="rg-pick-filter" placeholder="Cari NPSN atau nama sekolah..." oninput="filterVacantPick(this.value)" style="margin-bottom:6px;">` : ''}
+      <select id="rg-pick" onchange="onPickSchool()">${vacantOptionsHtml(vac,'')}</select>
+      <div class="hint" style="margin-top:4px;">${vac.length ? 'Ada '+vac.length+' sekolah yang belum punya Operator. Pilih sekolah Anda dari daftar, atau pilih opsi pertama untuk mendaftarkan sekolah baru.' : 'Belum ada sekolah yang menunggu Operator. Isi data sekolah baru di bawah.'}</div>
+    </div>
+    <div id="rg-manual">
+      <div class="field"><label>Jenjang</label><select id="rg-jenjang">${JENJANGS.map(j=>`<option value="${j}">${j}</option>`).join('')}</select></div>
+      <div class="field"><label>Nama Sekolah</label><input id="rg-sekolah" required placeholder="cth. SD Negeri 01 Batam"></div>
+      <div class="field"><label>NPSN <span class="hint">(wajib)</span></label><input id="rg-npsn" required placeholder="cth. 12345678"></div>
+    </div>
     <div class="field"><label>Pengawas Pembina <span class="hint">(opsional)</span></label>
       <select id="rg-pengawas">
         <option value="">— Belum ditentukan —</option>
         ${APP.approvedPengawasList.map(p=>`<option value="${p.id}">${esc(p.name)}</option>`).join('')}
       </select>
     </div>
-    <div class="msg msg-ok" style="background:#EEF3F8; color:var(--navy);">Data sekolah akan langsung dibuat, namun akun Operator memerlukan persetujuan Admin sebelum dapat digunakan untuk masuk dan mengisi data.</div>`;
+    <div class="msg msg-ok" style="background:#EEF3F8; color:var(--navy);">Sekolah akan langsung ditautkan ke akun Anda, namun akun Operator memerlukan persetujuan Admin sebelum dapat digunakan untuk masuk dan mengisi data.</div>`;
   } else if(APP.registerRole==='kepala_sekolah'){
     roleFields = `
     <div class="field"><label>NPSN Sekolah <span class="hint">(wajib)</span></label><input id="rg-npsn-ks" required placeholder="cth. 12345678">
@@ -2492,7 +2571,7 @@ function lbSdBodyHtml(school, L, ro){
 function lbIn(L,k,auto,ro,style){ const v = lbV(L,k,auto); return ro ? esc(v) : `<input class="${lbCls(k,auto)}" style="${style||''}" value="${esc(v)}" oninput="lbSdSet('${k}',this.value)">`; }
 
 function laporanSdPage(){
-  const school = mySchool(); if(!school) return '<div class="empty">Sekolah tidak ditemukan untuk akun ini.</div>';
+  const school = mySchool(); if(!school) return '<div class="empty">Sekolah belum tertaut ke akun ini. Hubungi Admin untuk menautkannya lewat menu Sekolah &amp; Penugasan.</div>';
   const L = APP.lb; if(!L) return '<div class="empty">Memuat…</div>';
   return `<div class="card"><div style="display:flex;flex-wrap:wrap;gap:10px;align-items:end;">
       <div><label class="small-muted" style="display:block;font-weight:600;">Bulan laporan</label><input type="month" value="${esc(L.period)}" onchange="lbChangeMonth(this.value)"></div>
@@ -2664,7 +2743,7 @@ function mutasiCardHtml(classes, religions, locked){
 function laporanPage(){ return lbTabs() + (lbTabNow()==='sd' ? laporanSdPage() : laporanGuruPage()); }
 function laporanGuruPage(){
   const school = mySchool();
-  if(!school) return '<div class="empty">Sekolah tidak ditemukan untuk akun ini.</div>';
+  if(!school) return '<div class="empty">Sekolah belum tertaut ke akun ini. Hubungi Admin untuk menautkannya lewat menu Sekolah &amp; Penugasan.</div>';
   const L = APP.lb; if(!L) return '<div class="empty">Memuat…</div>';
   const fields = (APP.instruments[school.jenjang]||[]).filter(f=>f.type!=='photo');
   const body = L.recs.length===0
@@ -2892,7 +2971,7 @@ function operatorImportExcel(evt){
 
 function operatorDashboard(){
   const school = mySchool();
-  if(!school) return '<div class="empty">Sekolah tidak ditemukan untuk akun ini.</div>';
+  if(!school) return '<div class="empty">Sekolah belum tertaut ke akun ini. Hubungi Admin untuk menautkannya lewat menu Sekolah &amp; Penugasan.</div>';
   const pengawas = APP.approvedPengawasList.find(u=>u.id===school.pengawas_id);
   return `
   <div class="grid grid-3">
@@ -2907,7 +2986,7 @@ function operatorDashboard(){
 
 function operatorDataPage(){
   const school = mySchool();
-  if(!school) return '<div class="empty">Sekolah tidak ditemukan untuk akun ini.</div>';
+  if(!school) return '<div class="empty">Sekolah belum tertaut ke akun ini. Hubungi Admin untuk menautkannya lewat menu Sekolah &amp; Penugasan.</div>';
   return `
   <div class="pill-row" style="margin-bottom:14px;">
     <button class="pill ${APP.opDataType==='ptk'?'active':''}" onclick="operatorSetDataType('ptk')">Data PTK</button>
@@ -3358,7 +3437,7 @@ async function loadOperatorHistory(){
 
 function operatorHistoryPage(){
   const school = mySchool();
-  if(!school) return '<div class="empty">Sekolah tidak ditemukan untuk akun ini.</div>';
+  if(!school) return '<div class="empty">Sekolah belum tertaut ke akun ini. Hubungi Admin untuk menautkannya lewat menu Sekolah &amp; Penugasan.</div>';
   const historyPtk = APP.historyPtk||{};
   const historyStudent = APP.historyStudent||{};
   const periods = Array.from(new Set([...Object.keys(historyPtk), ...Object.keys(historyStudent)])).sort((a,b)=> b.localeCompare(a));
