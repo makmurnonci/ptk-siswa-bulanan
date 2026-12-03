@@ -2721,15 +2721,23 @@ function lbWord(){
     items.forEach(i=>{ (bySec[i.sec] = bySec[i.sec] || []).push(i); });
     const nb = t=> esc(t).replace(/^ +/, sp=>'&nbsp;'.repeat(sp.length));
     const wrow = i=>`<tr><td width="64%">${nb(i.lab)}</td><td width="19%" align="center">${esc(i.v)}</td><td width="17%">${esc(i.unit)}</td></tr>`;
-    const wsec = k=>`<div class="st">${esc(k)}</div><table class="kv" ${BD} style="border-collapse:collapse;table-layout:fixed;">${bySec[k].map(wrow).join('')}</table>`;
-    const keys = Object.keys(bySec);
-    const mid = keys.filter(k=>!k.startsWith('D.')).map(wsec).join(''), right = keys.filter(k=>k.startsWith('D.')).map(wsec).join('');
     // isi tiap sel dibungkus paragraf rapat (tanpa jarak) supaya tinggi baris kecil dan semuanya muat satu halaman
     const tight = h=> h.replace(/(<t[dh][^>]*>)([\s\S]*?)(<\/t[dh]>)/g, (mm,o,c,e)=> /<(table|div|p)[ >]/.test(c) ? mm : o+'<p style="margin:0pt;margin-top:0pt;margin-bottom:0pt;line-height:9pt;mso-line-height-rule:exactly;">'+c+'</p>'+e);
+    const kvT = rows=> tight(`<table class="kv" ${BD} style="border-collapse:collapse;table-layout:fixed;">${rows.map(wrow).join('')}</table>`);
+    const keys = Object.keys(bySec);
+    // A, B, C ditumpuk ke bawah; D. Mobiler di bawahnya dalam dua kolom (sama seperti PDF)
+    const right = keys.map(k=>{
+      if(k.startsWith('D.')){
+        // satu tabel 6 kolom (dua daftar berdampingan) agar aman di Word tanpa tabel bersarang
+        const rw = bySec[k], h = Math.ceil(rw.length/2), c3 = i=> i ? `<td width="29%">${nb(i.lab)}</td><td width="6%" align="center">${esc(i.v)}</td><td width="15%">${esc(i.unit)}</td>` : '<td width="29%"></td><td width="6%"></td><td width="15%"></td>';
+        const rws = []; for(let r=0; r<h; r++) rws.push(`<tr>${c3(rw[r])}${c3(rw[r+h])}</tr>`);
+        return `<div class="st">${esc(k)}</div>` + tight(`<table class="kv" ${BD} style="border-collapse:collapse;table-layout:fixed;">${rws.join('')}</table>`);
+      }
+      return `<div class="st">${esc(k)}</div>${kvT(bySec[k])}`;
+    }).join('');
     body = '<table width="100%" cellspacing="0" cellpadding="0" style="table-layout:fixed;"><tr>' +
-           '<td valign="top" width="54%">' + tight(head) + tight(left) + '</td>' +
-           '<td valign="top" width="24%" style="padding-left:6px;">' + tight(mid) + '</td>' +
-           '<td valign="top" width="22%" style="padding-left:6px;">' + tight(right) + '</td></tr></table>' + tail;
+           '<td valign="top" width="58%">' + tight(head) + tight(left) + '</td>' +
+           '<td valign="top" width="42%" style="padding-left:8px;">' + right + '</td></tr></table>' + tail;
   }
   lbWordSave('Lapor Bulanan '+school.name+' '+monthLabel(L.period), body, 'Lapor-Bulanan-'+safe+'-'+L.period+'.doc',
     'td,th{line-height:9pt;mso-line-height-rule:exactly} .sd-tbl th,.sd-tbl td{border:1px solid #000;padding:0 2px;font-size:7pt} .sd-tbl th{background:#eeeeee;text-align:center} .c{text-align:center} table.kv td{border:1px solid #000;padding:0 3px;vertical-align:top;font-size:7pt} .sdhead table.kv td{border:none;padding:0 3px;font-size:7pt} .st{font-weight:bold;font-size:7.5pt;margin:3px 0 1px} p{margin:0pt}', 24);
