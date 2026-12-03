@@ -283,6 +283,24 @@ function makeFirebaseClient(app){
       getSession: async()=>{ const u = await authReady; return {data:{session: u?{user:wrapUser(u)}:null}}; },
       getUser: async()=>{ const u = await authReady; return {data:{user: wrapUser(fbAuth.currentUser || u)}}; },
       signOut: async()=>{ await fbAuth.signOut(); return {error:null}; },
+      changePassword: async(oldPw,newPw)=>{
+        try{
+          const u = fbAuth.currentUser;
+          if(!u || !u.email) return {error:{message:'Sesi login tidak ditemukan. Silakan masuk ulang.'}};
+          const cred = firebase.auth.EmailAuthProvider.credential(u.email, oldPw);
+          await u.reauthenticateWithCredential(cred);
+          await u.updatePassword(newPw);
+          return {error:null};
+        }catch(e){
+          const c = e.code||'';
+          let m = e.message;
+          if(/wrong-password|invalid-credential|invalid-login/.test(c)) m = 'Kata sandi lama salah.';
+          else if(c==='auth/weak-password') m = 'Kata sandi baru terlalu lemah (minimal 6 karakter).';
+          else if(c==='auth/too-many-requests') m = 'Terlalu banyak percobaan. Tunggu beberapa menit lalu coba lagi.';
+          else if(c==='auth/network-request-failed') m = 'Koneksi internet bermasalah. Coba lagi.';
+          return {error:{message:m}};
+        }
+      },
       signInWithPassword: async({email,password})=>{
         try{ const c = await fbAuth.signInWithEmailAndPassword(email,password); return {data:{user:wrapUser(c.user)}, error:null}; }
         catch(e){ return {data:null, error:{message: /user-not-found|wrong-password|invalid-credential|invalid-login/.test(e.code||'') ? 'Invalid login credentials' : e.message}}; }
@@ -596,7 +614,7 @@ async function doRegister(e){
   if(!name || !username || !password){ APP.authMsg={type:'error', text:'Lengkapi semua kolom wajib.'}; render(); return; }
   const email = toEmail(username);
   const meta = {name, role};
-  let schoolName, npsn, jenjang, pengawasId, ksSchool;
+  let schoolName, npsn, jenjang, pengawasId, ksSchool, claimSchool = null;
   if(role==='operator'){
     jenjang = document.getElementById('rg-jenjang').value;
     schoolName = document.getElementById('rg-sekolah').value.trim();
@@ -605,8 +623,18 @@ async function doRegister(e){
     if(!schoolName){ APP.authMsg={type:'error', text:'Nama sekolah wajib diisi.'}; render(); return; }
     if(!npsn){ APP.authMsg={type:'error', text:'NPSN wajib diisi.'}; render(); return; }
     {
-      const {data:existingSchool} = await sb.from('schools').select('id, name').eq('npsn', npsn).maybeSingle();
+      const {data:existingSchool} = await sb.from('schools').select('*').eq('npsn', npsn).maybeSingle();
+      let vacant = false;
       if(existingSchool){
+        vacant = !existingSchool.operator_id;
+        if(!vacant){
+          // operator lama sudah dihapus admin (profil tidak ada lagi)? kalau tidak bisa dipastikan, anggap masih terisi
+          const {data:opProf, error:opErr} = await sb.from('profiles').select('*').eq('id', existingSchool.operator_id).maybeSingle();
+          if(!opErr && !opProf) vacant = true;
+        }
+        if(vacant) claimSchool = existingSchool;
+      }
+      if(existingSchool && !vacant){
         APP.authMsg={type:'error', text:'NPSN ini sudah terdaftar oleh Operator lain ("'+existingSchool.name+'"). Cukup satu Operator per sekolah, silakan hubungi Admin jika ini keliru.'};
         render(); return;
       }
@@ -634,9 +662,22 @@ async function doRegister(e){
       APP.authMsg={type:'error', text:'Akun dibuat, namun sesi belum aktif (konfirmasi email masih diwajibkan di pengaturan Firebase). Nonaktifkan "Confirm email" di Auth Settings, lalu daftar ulang.'};
       render(); return;
     }
-    const {data:school, error:schoolErr} = await sb.from('schools').insert({name:schoolName, npsn, jenjang, operator_id:user.id, pengawas_id:pengawasId}).select().single();
-    if(!schoolErr && school){
-      await sb.from('profiles').update({school_id:school.id}).eq('id', user.id);
+    if(claimSchool){
+      // Sekolah sudah ada (operator lama dihapus): ambil alih, seluruh data sekolah tetap utuh
+      const upd = {operator_id:user.id};
+      if(!claimSchool.pengawas_id && pengawasId) upd.pengawas_id = pengawasId;
+      const {error:claimErr} = await sb.from('schools').update(upd).eq('id', claimSchool.id);
+      if(!claimErr){
+        await sb.from('profiles').update({school_id:claimSchool.id}).eq('id', user.id);
+      } else {
+        console.error('Gagal mengambil alih sekolah:', claimErr.message);
+        alert('Akun dibuat, namun sekolah belum berhasil ditautkan ke akun Anda. Hubungi Admin untuk menautkan sekolah (menu Sekolah & Penugasan).');
+      }
+    } else {
+      const {data:school, error:schoolErr} = await sb.from('schools').insert({name:schoolName, npsn, jenjang, operator_id:user.id, pengawas_id:pengawasId}).select().single();
+      if(!schoolErr && school){
+        await sb.from('profiles').update({school_id:school.id}).eq('id', user.id);
+      }
     }
   } else if(role==='kepala_sekolah'){
     if(!data.session){
@@ -772,6 +813,7 @@ function renderShell(){
       <div class="user-box">
         <div class="name">${esc(APP.user.name)}</div>
         <div class="role">${roleLabel(APP.user.role)}</div>
+        <button class="btn btn-outline btn-sm" onclick="openChangePassword()" style="margin-bottom:6px;">🔑 Ganti Kata Sandi</button>
         <button class="btn btn-outline btn-sm" onclick="logout()">Keluar</button>
       </div>
     </aside>
@@ -997,7 +1039,8 @@ async function adminToggleStatus(userId, status){
   render();
 }
 async function adminDeleteUser(userId, userName){
-  if(!confirm('Menghapus akun "'+userName+'" akan menghapus datanya secara permanen dari sistem. Akun ini hanya bisa dihapus karena statusnya sudah Nonaktif. Lanjutkan?')) return;
+  if(!confirm('Menghapus akun "'+userName+'" akan menghapus akun ini dari sistem. Data sekolah (PTK, siswa, laporan) TETAP ADA dan bisa dilanjutkan oleh Operator baru yang mendaftar dengan NPSN sekolah tersebut. Akun ini hanya bisa dihapus karena statusnya sudah Nonaktif. Lanjutkan?')) return;
+  const target = (APP.allUsers||[]).find(u=>u.id===userId);
   const {data, error} = await sb.from('profiles').delete().eq('id', userId).select();
   if(error){
     alert('Gagal menghapus akun: '+error.message);
@@ -1006,6 +1049,12 @@ async function adminDeleteUser(userId, userName){
   if(!data || data.length===0){
     alert('Akun tidak terhapus. Kemungkinan besar aturan keamanan (RLS) di Firebase belum mengizinkan aksi DELETE pada tabel profiles untuk role Admin. Silakan periksa policy RLS tabel "profiles" di dashboard Firebase.');
     return;
+  }
+  // Lepaskan sekolah dari operator yang dihapus (data sekolah tidak disentuh) agar bisa diambil alih operator baru
+  if(!target || target.role==='operator'){
+    const {error:relErr} = await sb.from('schools').update({operator_id:null}).eq('operator_id', userId);
+    if(relErr) console.error('Gagal melepas operator dari sekolah:', relErr.message);
+    await loadAllSchools();
   }
   await loadAllUsersForAdmin();
   render();
@@ -1303,6 +1352,40 @@ function openFieldModal(idx){
 }
 function closeModal(){ APP.modal=null; render(); }
 
+/* ---- Ganti kata sandi (semua peran) ---- */
+function openChangePassword(){ APP.modal = {type:'changePassword'}; render(); }
+function renderChangePasswordModal(){
+  return `
+  <div class="modal-backdrop" onclick="if(event.target===this) closeModal()">
+    <div class="modal">
+      <button class="modal-close" onclick="closeModal()">&times;</button>
+      <h3>Ganti Kata Sandi</h3>
+      <div id="cp-msg"></div>
+      <div class="field"><label>Kata Sandi Lama</label><input id="cp-old" type="password" autocomplete="current-password"></div>
+      <div class="field"><label>Kata Sandi Baru <span class="hint">(minimal 6 karakter)</span></label><input id="cp-new" type="password" autocomplete="new-password"></div>
+      <div class="field"><label>Ulangi Kata Sandi Baru</label><input id="cp-new2" type="password" autocomplete="new-password"></div>
+      <button id="cp-btn" class="btn btn-primary btn-block" onclick="saveChangePassword()">Simpan Kata Sandi Baru</button>
+    </div>
+  </div>`;
+}
+async function saveChangePassword(){
+  const old = document.getElementById('cp-old').value;
+  const nw = document.getElementById('cp-new').value;
+  const nw2 = document.getElementById('cp-new2').value;
+  const box = document.getElementById('cp-msg'), btn = document.getElementById('cp-btn');
+  const show = (t,txt)=>{ box.innerHTML = `<div class="msg ${t==='error'?'msg-error':'msg-ok'}">${esc(txt)}</div>`; };
+  if(!old || !nw || !nw2){ show('error','Lengkapi semua kolom.'); return; }
+  if(nw.length<6){ show('error','Kata sandi baru minimal 6 karakter.'); return; }
+  if(nw!==nw2){ show('error','Ulangi kata sandi baru tidak sama.'); return; }
+  if(nw===old){ show('error','Kata sandi baru harus berbeda dari yang lama.'); return; }
+  btn.disabled = true; btn.textContent = 'Menyimpan…';
+  const {error} = await sb.auth.changePassword(old, nw);
+  if(error){ show('error', error.message); btn.disabled=false; btn.textContent='Simpan Kata Sandi Baru'; return; }
+  show('ok','Kata sandi berhasil diganti.');
+  btn.textContent = 'Selesai';
+  setTimeout(()=>{ if(APP.modal && APP.modal.type==='changePassword') closeModal(); }, 1500);
+}
+
 async function saveFieldModal(){
   const label = document.getElementById('fm-label').value.trim();
   const type = document.getElementById('fm-type').value;
@@ -1349,6 +1432,7 @@ function renderModal(){
   if(APP.modal.type==='viewSchoolPengawas') return renderViewSchoolPengawasModal();
   if(APP.modal.type==='viewSchoolStudentPengawas') return renderViewSchoolStudentPengawasModal();
   if(APP.modal.type==='newAccount') return renderNewAccountModal();
+  if(APP.modal.type==='changePassword') return renderChangePasswordModal();
   if(APP.modal.type==='announcement') return renderAnnouncementModal();
   if(APP.modal.type==='studentItem') return renderStudentItemModal();
   if(APP.modal.type==='viewSchoolStudent') return renderViewSchoolStudentModal();
