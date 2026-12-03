@@ -282,7 +282,7 @@ function makeFirebaseClient(app){
       return {data:null, error:{message:'RPC tidak dikenal: '+name}};
     },
     auth: {
-      getSession: async()=>{ const u = await authReady; return {data:{session: u?{user:wrapUser(u)}:null}}; },
+      getSession: async()=>{ const u = await authReady; const cu = fbAuth.currentUser || u; return {data:{session: cu?{user:wrapUser(cu)}:null}}; },
       getUser: async()=>{ const u = await authReady; return {data:{user: wrapUser(fbAuth.currentUser || u)}}; },
       signOut: async()=>{ await fbAuth.signOut(); return {error:null}; },
       changePassword: async(oldPw,newPw)=>{
@@ -527,8 +527,7 @@ async function loadApprovedPengawasList(){
   APP.approvedPengawasList = data || [];
 }
 async function fetchMyProfile(){
-  const {data:{session:ses}} = await sb.auth.getSession();
-  const user = ses && ses.user;
+  const {data:{user}} = await sb.auth.getUser();
   if(!user) return null;
   const {data} = await sb.from('profiles').select('*').eq('id', user.id).single();
   return data;
