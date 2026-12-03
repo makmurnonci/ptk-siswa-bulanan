@@ -2174,7 +2174,7 @@ const LB_HEAD = `<tr><th rowspan="2">NO.</th><th rowspan="2">NAMA / NIP</th><th 
 
 /* ===== LAPORAN BULANAN SD — halaman 1 (siswa, gedung, guru, absensi, mobiler) ===== */
 const SD_MOB = ['Lemari','Rak Buku','Meja Guru','Kursi Guru','Bangku u/ 3 murid','Meja u/ 3 murid','Bangku u/ 2 murid','Meja u/ 2 murid','Bangku u/ 4 murid','Meja u/ 4 murid','Papan Tulis','Papan Tulis Lipat','Papan Statistik','Papan Absen Umum','Alat Absen Kelas','Alat Peraga','Alat Olahraga','Alat Pertukangan','Alat Teknik','Kursi Tamu','Mobiler UKS','Mobiler Pustaka'];
-const LB_PERSIST = /^(alamat|kelurahan|kecamatan|kota|kualitas|dibangun|bilik|rPerm|rSemi|rDar|rPinj|mobList$|m\d+$)/;
+const LB_PERSIST = /^(alamat|kelurahan|kecamatan|kota|kualitas|dibangun|bilik|rPerm|rSemi|rDar|rPinj|mobList$|guruList$|m\d+$)/;
 const lbN = x => { const v = parseFloat(String(x).replace(',','.')); return isNaN(v) ? 0 : v; };
 const lbFmt = n => n ? String(n) : '-';
 function lbPrevPeriod(p){ let [y,m] = p.split('-').map(Number); m--; if(m===0){ m=12; y--; } return y+'-'+String(m).padStart(2,'0'); }
@@ -2183,6 +2183,14 @@ function lbSetTab(t){ APP.lbTab = t; render(); }
 function lbV(L,k,auto){ const v = L.sd.v[k]; if(v!==undefined && v!==null && v!=='') return String(v); return (auto===undefined||auto===null) ? '' : String(auto); }
 function lbSdSet(k,v){ APP.lb.sd.v[k] = v; }
 // Daftar mobiler bisa disesuaikan (nama, satuan, tambah, hapus); tersimpan per sekolah dan terbawa ke bulan berikutnya
+const SD_GURU = [['g_total','Banyaknya guru'],['g_umum','  1. Guru Umum'],['g_agama','  2. Guru Agama'],['g_pjok','  3. Guru Olah Raga'],['g_ing','  4. Guru B. Inggris'],['g_keluar','Guru keluar bulan ini'],['g_masuk','Guru masuk bulan ini'],['g_lalu','Banyaknya guru bulan lalu'],['g_honor','5. Guru Honor'],['g_sosial','6. Guru Sosial'],['g_pesuruh','7. Pesuruh'],['g_adm','8. T. ADM'],['g_perpus','9. T. Perpus (sosial)']];
+function lbGuruDefault(){ return SD_GURU.map(([k,n])=>({k,n,u:'Orang'})); }
+function lbGuruList(L){ const v = L.sd.v.guruList; return Array.isArray(v) ? v : lbGuruDefault(); }
+function lbGuruEnsure(){ const v = APP.lb.sd.v; if(!Array.isArray(v.guruList)) v.guruList = lbGuruDefault(); return v.guruList; }
+function lbGuruSet(i,f,val){ const l = lbGuruEnsure(); if(l[i]) l[i][f] = val; }
+function lbGuruAdd(){ lbGuruEnsure().push({k:'g_x'+Date.now(), n:'', u:'Orang'}); render(); }
+function lbGuruDel(i){ const l = lbGuruEnsure(); if(l[i] && confirm('Hapus "'+(l[i].n.trim()||'baris ini')+'" dari daftar guru/pegawai?')){ l.splice(i,1); render(); } }
+function lbGuruReset(){ if(confirm('Kembalikan daftar guru/pegawai ke bawaan? Nama/satuan yang Anda ubah akan hilang.')){ delete APP.lb.sd.v.guruList; render(); } }
 function lbMobDefault(){ return SD_MOB.map((n,i)=>({k:'m'+(i+1), n, u:i===19?'Set':'Buah'})); }
 function lbMobList(L){ const v = L.sd.v.mobList; return Array.isArray(v) ? v : lbMobDefault(); }
 function lbMobEnsure(){ const v = APP.lb.sd.v; if(!Array.isArray(v.mobList)) v.mobList = lbMobDefault(); return v.mobList; }
@@ -2255,11 +2263,7 @@ function lbSdItems(M, L, school){
   add(S.A,'c. Banyak bilik — dibutuhkan','bilikButuh','','Buah'); add(S.A,'    sudah ada','bilikAda','','Buah');
   add(S.A,'    kekurangan','bilikKurang',Math.max(0,lbN(lbV(L,'bilikButuh'))-lbN(lbV(L,'bilikAda'))),'Buah');
   [['rPerm','d. Keadaan ruang — Permanen'],['rSemi','    Semi Permanen'],['rDar','    Darurat'],['rPinj','    Pinjaman']].forEach(([k,l])=>add(S.A,l,k,'','Buah'));
-  add(S.B,'Banyaknya guru','g_total',G.g_total,'Orang'); add(S.B,'  1. Guru Umum','g_umum',G.g_umum,'Orang'); add(S.B,'  2. Guru Agama','g_agama',G.g_agama,'Orang');
-  add(S.B,'  3. Guru Olah Raga','g_pjok',G.g_pjok,'Orang'); add(S.B,'  4. Guru B. Inggris','g_ing',G.g_ing,'Orang');
-  add(S.B,'Guru keluar bulan ini','g_keluar',G.g_keluar,'Orang'); add(S.B,'Guru masuk bulan ini','g_masuk',G.g_masuk,'Orang'); add(S.B,'Banyaknya guru bulan lalu','g_lalu',G.g_lalu,'Orang');
-  add(S.B,'5. Guru Honor','g_honor',G.g_honor,'Orang'); add(S.B,'6. Guru Sosial','g_sosial',G.g_sosial,'Orang'); add(S.B,'7. Pesuruh','g_pesuruh',G.g_pesuruh,'Orang');
-  add(S.B,'8. T. ADM','g_adm',G.g_adm,'Orang'); add(S.B,'9. T. Perpus (sosial)','g_perpus',G.g_perpus,'Orang');
+  lbGuruList(L).forEach((o,i)=>add(S.B,o.n||'',o.k,G[o.k]!==undefined?G[o.k]:'',o.u||'',{gur:i,mn:o.n||'',mu:o.u||''}));
   add(S.C,'1. Jumlah hari sekolah efektif','hari','','Hari');
   add(S.C,'2. Absen bulan ini — Sakit','abSakit',M.ab.sakit,''); add(S.C,'    Izin','abIzin',M.ab.izin,''); add(S.C,'    Alpa','abAlpa',M.ab.alpa,'');
   add(S.C,'    JML','abJml',lbN(lbV(L,'abSakit',M.ab.sakit))+lbN(lbV(L,'abIzin',M.ab.izin))+lbN(lbV(L,'abAlpa',M.ab.alpa)),'');
@@ -2288,6 +2292,10 @@ function lbSdSideHtml(items, ro){
     else c = `<input class="lb-in" style="${i.wide?'min-width:150px;':'width:64px;text-align:center;'}" value="${esc(i.v)}" oninput="lbSdSet('${i.k}',this.value)">`;
     return `<tr><td style="white-space:pre-wrap;word-break:break-word;">${esc(i.lab)}</td><td>:</td><td style="min-width:${i.wide?'160':'72'}px;">${c}</td><td style="white-space:nowrap;">${esc(i.unit)}</td></tr>`; };
   return secs.map(s=>{
+    if(s.t.startsWith('B.') && !ro){
+      const row = i=>`<tr><td><input class="lb-in" style="min-width:150px;" placeholder="Nama baris" value="${esc(i.mn)}" oninput="lbGuruSet(${i.gur},'n',this.value)"></td><td><input class="lb-in" style="width:56px;text-align:center;min-width:50px;" value="${esc(i.v)}" oninput="lbSdSet('${esc(i.k)}',this.value)"></td><td><input class="lb-in" style="width:52px;min-width:46px;" value="${esc(i.mu)}" oninput="lbGuruSet(${i.gur},'u',this.value)"></td><td><button class="btn btn-outline btn-sm" title="Hapus" onclick="lbGuruDel(${i.gur})">✕</button></td></tr>`;
+      return `<div class="sec"><div class="st">${esc(s.t)}</div><p class="small-muted" style="margin:0 0 6px;">Nama, jumlah, dan satuan bisa diubah. Jumlah terisi otomatis dari Data PTK bila belum Anda ubah. Klik Simpan setelah selesai.</p><table class="kv"><tr><td class="small-muted">Nama</td><td class="small-muted">Jumlah</td><td class="small-muted">Satuan</td><td></td></tr>${s.rows.map(row).join('')}</table>
+        <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap;"><button class="btn btn-teal btn-sm" onclick="lbGuruAdd()">+ Tambah Baris</button><button class="btn btn-outline btn-sm" onclick="lbGuruReset()">Kembalikan Bawaan</button></div></div>`; }
     if(s.t.startsWith('D.') && !ro){
       const row = i=>`<tr><td style="white-space:nowrap;">${i.mob+1}.</td><td><input class="lb-in" style="min-width:130px;" placeholder="Nama mobiler" value="${esc(i.mn)}" oninput="lbMobSet(${i.mob},'n',this.value)"></td><td><input class="lb-in" style="width:56px;text-align:center;min-width:50px;" value="${esc(i.v)}" oninput="lbSdSet('${esc(i.k)}',this.value)"></td><td><input class="lb-in" style="width:52px;min-width:46px;" value="${esc(i.mu)}" oninput="lbMobSet(${i.mob},'u',this.value)"></td><td><button class="btn btn-outline btn-sm" title="Hapus" onclick="lbMobDel(${i.mob})">✕</button></td></tr>`;
       return `<div class="sec"><div class="st">${esc(s.t)}</div><p class="small-muted" style="margin:0 0 6px;">Nama, jumlah, dan satuan bisa diubah. Klik Simpan setelah selesai.</p><table class="kv"><tr><td></td><td class="small-muted">Nama</td><td class="small-muted">Jumlah</td><td class="small-muted">Satuan</td><td></td></tr>${s.rows.map(row).join('')}</table>
