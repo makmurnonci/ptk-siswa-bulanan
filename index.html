@@ -305,7 +305,7 @@ function makeFirebaseClient(app){
       },
       signInWithPassword: async({email,password})=>{
         try{ const c = await fbAuth.signInWithEmailAndPassword(email,password); return {data:{user:wrapUser(c.user)}, error:null}; }
-        catch(e){ return {data:null, error:{message: /user-not-found|wrong-password|invalid-credential|invalid-login/.test(e.code||'') ? 'Invalid login credentials' : e.message}}; }
+        catch(e){ console.warn('Login gagal:', e.code, e.message); return {data:null, error:{code:e.code||'', message: /user-not-found|wrong-password|invalid-credential|invalid-login/.test(e.code||'') ? 'Invalid login credentials' : e.message}}; }
       },
       signUp: async({email,password,options})=>{
         try{
@@ -604,8 +604,21 @@ async function doLogin(e){
   e.preventDefault();
   const username = document.getElementById('li-username').value.trim();
   const password = document.getElementById('li-password').value;
-  const {error} = await sb.auth.signInWithPassword({email: toEmail(username), password});
-  if(error){ APP.authMsg={type:'error', text:'Username atau kata sandi salah.'}; render(); return; }
+  // Boleh mengetik username (mis. "budi") atau alamat email lengkap (bila akun dibuat manual dengan email asli)
+  const loginEmail = username.includes('@') ? username.trim().toLowerCase() : toEmail(username);
+  let {error} = await sb.auth.signInWithPassword({email: loginEmail, password});
+  // Keyboard HP sering menambah spasi di ujung: coba sekali lagi tanpa spasi
+  if(error && error.message==='Invalid login credentials' && password!==password.trim()) ({error} = await sb.auth.signInWithPassword({email: loginEmail, password: password.trim()}));
+  if(error){
+    const c = error.code||'';
+    let text = 'Username atau kata sandi salah.';
+    if(c==='auth/too-many-requests') text = 'Terlalu banyak percobaan masuk. Tunggu beberapa menit lalu coba lagi.';
+    else if(c==='auth/network-request-failed') text = 'Koneksi internet bermasalah. Coba lagi.';
+    else if(c==='auth/user-disabled') text = 'Akun ini dinonaktifkan. Hubungi Admin.';
+    else if(c==='auth/operation-not-allowed') text = 'Masuk dengan email/kata sandi belum diaktifkan di Firebase (Authentication → Sign-in method). Hubungi Admin.';
+    else if(c==='auth/invalid-email') text = 'Format username tidak valid.';
+    else if(error.message!=='Invalid login credentials') text = 'Gagal masuk: '+error.message;
+    APP.authMsg={type:'error', text}; render(); return; }
   const profile = await fetchMyProfile();
   if(!profile){ APP.authMsg={type:'error', text:'Profil pengguna tidak ditemukan. Hubungi Admin.'}; await sb.auth.signOut(); render(); return; }
   if(profile.status !== 'approved'){
@@ -759,8 +772,8 @@ function renderAuth(){
 function renderLoginForm(){
   return `
   <form onsubmit="doLogin(event)">
-    <div class="field"><label>Username</label><input id="li-username" required autocomplete="username"></div>
-    <div class="field"><label>Kata Sandi</label><input id="li-password" type="password" required autocomplete="current-password"></div>
+    <div class="field"><label>Username</label><input id="li-username" required autocomplete="username" autocapitalize="off" autocorrect="off" spellcheck="false"></div>
+    <div class="field"><label>Kata Sandi</label><input id="li-password" type="password" required autocomplete="current-password" autocapitalize="off" autocorrect="off" spellcheck="false"></div>
     <button class="btn btn-primary btn-block" type="submit">Masuk</button>
   </form>`;
 }
