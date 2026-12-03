@@ -82,6 +82,8 @@
   .sidebar .user-box .name{color:#fff; font-weight:600; font-size:13px;}
   .sidebar .user-box .role{color:var(--gold); font-size:11px; text-transform:uppercase; letter-spacing:.05em; font-weight:700;}
   .sidebar .user-box button{margin-top:10px; width:100%;}
+  .sidebar .user-box .btn-outline{color:#fff; border-color:rgba(255,255,255,0.35);}
+  .sidebar .user-box .btn-outline:hover{background:rgba(255,255,255,0.10); border-color:#fff;}
   .main{flex:1; min-width:0; display:flex; flex-direction:column;}
   .topbar{background:var(--surface); border-bottom:1px solid var(--border); padding:16px 28px; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px;}
   .topbar h2{font-size:19px;}
@@ -813,7 +815,7 @@ function renderShell(){
       <div class="user-box">
         <div class="name">${esc(APP.user.name)}</div>
         <div class="role">${roleLabel(APP.user.role)}</div>
-        <button class="btn btn-outline btn-sm" onclick="openChangePassword()" style="margin-bottom:6px;">🔑 Ganti Kata Sandi</button>
+        <button class="btn btn-outline btn-sm" onclick="openChangePassword()">🔑 Ubah Password</button>
         <button class="btn btn-outline btn-sm" onclick="logout()">Keluar</button>
       </div>
     </aside>
@@ -1359,7 +1361,7 @@ function renderChangePasswordModal(){
   <div class="modal-backdrop" onclick="if(event.target===this) closeModal()">
     <div class="modal">
       <button class="modal-close" onclick="closeModal()">&times;</button>
-      <h3>Ganti Kata Sandi</h3>
+      <h3>Ubah Password</h3>
       <div id="cp-msg"></div>
       <div class="field"><label>Kata Sandi Lama</label><input id="cp-old" type="password" autocomplete="current-password"></div>
       <div class="field"><label>Kata Sandi Baru <span class="hint">(minimal 6 karakter)</span></label><input id="cp-new" type="password" autocomplete="new-password"></div>
