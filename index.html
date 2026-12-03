@@ -88,7 +88,7 @@
   .topbar .sub{color:var(--muted); font-size:12.5px; margin-top:2px;}
   .content{padding:24px 28px 60px; flex:1;}
   .lb-in{width:100%;min-width:64px;padding:4px 6px;border:1px dashed #d9a441;background:#FFFBEF;border-radius:4px;font-size:12px;box-sizing:border-box}
-  .sdgrid{display:flex;gap:16px;align-items:flex-start;flex-wrap:wrap;margin-top:10px} .sdL{flex:2 1 560px;min-width:0} .sdR{flex:1 1 300px;min-width:260px}
+  .sdgrid{display:flex;gap:16px;align-items:flex-start;flex-wrap:wrap;margin-top:10px} .sdL{flex:2 1 560px;min-width:0} .sdR{flex:1 1 300px;min-width:260px;overflow-x:auto} .sdR .kv{width:100%} .sdR .lb-in{min-width:60px}
   .kv td{padding:2px 4px;vertical-align:middle;font-size:13px} .sec .st{font-weight:700;color:var(--navy-dark);margin:10px 0 3px} .two{display:flex;gap:14px;flex-wrap:wrap}
   .sd-tbl td.c{text-align:center}
   .lb-tbl th,.lb-tbl td{font-size:12px;white-space:pre-line;vertical-align:top;padding:5px 6px}
@@ -2245,7 +2245,7 @@ function lbSdItems(M, L, school){
   add(S.A,'a. Kualitasnya','kualitas','','',{sel:['','Permanen','Semi Permanen','Darurat']});
   add(S.A,'b. Dibangun oleh / Tgl. No.','dibangun','','',{wide:1});
   add(S.A,'c. Banyak bilik — dibutuhkan','bilikButuh','','Buah'); add(S.A,'    sudah ada','bilikAda','','Buah');
-  calc(S.A,'    kekurangan',Math.max(0,lbN(lbV(L,'bilikButuh'))-lbN(lbV(L,'bilikAda'))),'Buah');
+  add(S.A,'    kekurangan','bilikKurang',Math.max(0,lbN(lbV(L,'bilikButuh'))-lbN(lbV(L,'bilikAda'))),'Buah');
   [['rPerm','d. Keadaan ruang — Permanen'],['rSemi','    Semi Permanen'],['rDar','    Darurat'],['rPinj','    Pinjaman']].forEach(([k,l])=>add(S.A,l,k,'','Buah'));
   add(S.B,'Banyaknya guru','g_total',G.g_total,'Orang'); add(S.B,'  1. Guru Umum','g_umum',G.g_umum,'Orang'); add(S.B,'  2. Guru Agama','g_agama',G.g_agama,'Orang');
   add(S.B,'  3. Guru Olah Raga','g_pjok',G.g_pjok,'Orang'); add(S.B,'  4. Guru B. Inggris','g_ing',G.g_ing,'Orang');
@@ -2253,7 +2253,8 @@ function lbSdItems(M, L, school){
   add(S.B,'5. Guru Honor','g_honor',G.g_honor,'Orang'); add(S.B,'6. Guru Sosial','g_sosial',G.g_sosial,'Orang'); add(S.B,'7. Pesuruh','g_pesuruh',G.g_pesuruh,'Orang');
   add(S.B,'8. T. ADM','g_adm',G.g_adm,'Orang'); add(S.B,'9. T. Perpus (sosial)','g_perpus',G.g_perpus,'Orang');
   add(S.C,'1. Jumlah hari sekolah efektif','hari','','Hari');
-  calc(S.C,'2. Absen bulan ini — Sakit',M.ab.sakit,''); calc(S.C,'    Izin',M.ab.izin,''); calc(S.C,'    Alpa',M.ab.alpa,''); calc(S.C,'    JML',M.ab.sakit+M.ab.izin+M.ab.alpa,'');
+  add(S.C,'2. Absen bulan ini — Sakit','abSakit',M.ab.sakit,''); add(S.C,'    Izin','abIzin',M.ab.izin,''); add(S.C,'    Alpa','abAlpa',M.ab.alpa,'');
+  add(S.C,'    JML','abJml',lbN(lbV(L,'abSakit',M.ab.sakit))+lbN(lbV(L,'abIzin',M.ab.izin))+lbN(lbV(L,'abAlpa',M.ab.alpa)),'');
   SD_MOB.forEach((l,i)=>add(S.D,(i+1)+'. '+l,'m'+(i+1),'',i===19?'Set':'Buah'));
   return it;
 }
@@ -2277,7 +2278,7 @@ function lbSdSideHtml(items, ro){
     else if(ro) c = esc(i.v);
     else if(i.sel) c = `<select onchange="lbSdSet('${i.k}',this.value)">${i.sel.map(o=>`<option ${o===i.v?'selected':''}>${esc(o)}</option>`).join('')}</select>`;
     else c = `<input class="lb-in" style="${i.wide?'min-width:150px;':'width:64px;text-align:center;'}" value="${esc(i.v)}" oninput="lbSdSet('${i.k}',this.value)">`;
-    return `<tr><td style="white-space:pre;">${esc(i.lab)}</td><td>:</td><td>${c}</td><td>${esc(i.unit)}</td></tr>`; };
+    return `<tr><td style="white-space:pre-wrap;word-break:break-word;">${esc(i.lab)}</td><td>:</td><td style="min-width:${i.wide?'160':'72'}px;">${c}</td><td style="white-space:nowrap;">${esc(i.unit)}</td></tr>`; };
   return secs.map(s=>{
     if(s.t.startsWith('D.')){ const h = Math.ceil(s.rows.length/2);
       return `<div class="sec"><div class="st">${s.t}</div><div class="two"><table class="kv">${s.rows.slice(0,h).map(tr).join('')}</table><table class="kv">${s.rows.slice(h).map(tr).join('')}</table></div></div>`; }
