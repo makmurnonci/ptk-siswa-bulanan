@@ -2469,7 +2469,7 @@ function lbKeyState(k, auto){
   const v = L.sd.v[k], has = v!==undefined && v!==null && v!=='';
   const b = (L.sdBase||{})[k], hasB = b!==undefined && b!==null && b!=='';
   if(LB_MONTHLY.test(k)){ if(has) return 'edit'; return (auto!==undefined && auto!==null && String(auto)!=='') ? 'auto' : 'need'; }
-  if(!has) return 'need';
+  if(!has) return (auto!==undefined && auto!==null && String(auto)!=='') ? 'auto' : 'need';
   return (hasB && JSON.stringify(v)===JSON.stringify(b)) ? 'keep' : 'edit';
 }
 const lbCls = (k,auto)=> 'lb-in st-'+lbKeyState(k,auto);
@@ -2479,7 +2479,7 @@ function lbPrevPeriod(p){ let [y,m] = p.split('-').map(Number); m--; if(m===0){ 
 function lbTabNow(){ return APP.lbTab || 'sd'; }
 function lbSetTab(t){ APP.lbTab = t; render(); }
 function lbV(L,k,auto){ const v = L.sd.v[k]; if(v!==undefined && v!==null && v!=='') return String(v); return (auto===undefined||auto===null) ? '' : String(auto); }
-function lbSdSet(k,v){ APP.lb.sd.v[k] = v; }
+function lbSdSet(k,v){ APP.lb.sd.v[k] = v; if(k==='hari' || /^ab_/.test(k)) lbRecalc(); }
 // Daftar mobiler bisa disesuaikan (nama, satuan, tambah, hapus); tersimpan per sekolah dan terbawa ke bulan berikutnya
 const SD_GURU = [['g_total','Banyaknya guru'],['g_umum','  1. Guru Umum'],['g_agama','  2. Guru Agama'],['g_pjok','  3. Guru Olah Raga'],['g_ing','  4. Guru B. Inggris'],['g_keluar','Guru keluar bulan ini'],['g_masuk','Guru masuk bulan ini'],['g_lalu','Banyaknya guru bulan lalu'],['g_honor','5. Guru Honor'],['g_sosial','6. Guru Sosial'],['g_pesuruh','7. Pesuruh'],['g_adm','8. T. ADM'],['g_perpus','9. T. Perpus (sosial)']];
 function lbGuruDefault(){ return SD_GURU.map(([k,n])=>({k,n,u:'Orang'})); }
@@ -2515,6 +2515,23 @@ function lbGuruAuto(L){
     g_keluar: hp ? [...pn].filter(x=>x&&!cn.has(x)).length : '', g_masuk: hp ? [...cn].filter(x=>x&&!pn.has(x)).length : '' };
 }
 
+// Hari efektif bawaan = jumlah hari Senin-Jumat pada bulan itu (bisa diubah sesuai kalender pendidikan)
+function lbHariAuto(L){
+  const pr = String((L&&L.period)||'').split('-').map(Number), y = pr[0], m = pr[1]; if(!y||!m) return '';
+  const n = new Date(y,m,0).getDate(); let c = 0;
+  for(let d=1; d<=n; d++){ const w = new Date(y,m-1,d).getDay(); if(w!==0 && w!==6) c++; }
+  return String(c);
+}
+// Hitung ulang sel yang terhitung otomatis (% absen, total, panel kanan) tanpa menggambar ulang halaman, jadi kursor tidak hilang
+function lbRecalc(){
+  const L = APP.lb, school = L && (L.school || mySchool()); if(!L || !school) return;
+  const M = lbSdModel(school, L); L.sdM = M;
+  const map = {};
+  M.rows.forEach(r=>{ (r.cells||[]).forEach(c=>{ if(c.calc) map[c.calc] = c.v; }); if(r.calc) map[r.calc] = r.tot; });
+  lbSdItems(M, L, school).forEach(i=>{ if(i.calc) map[i.calc] = i.v; });
+  document.querySelectorAll('[data-calc]').forEach(el=>{ const k = el.getAttribute('data-calc'); if(k in map) el.textContent = map[k]; });
+  document.querySelectorAll('input[data-hari]').forEach(el=>{ if(el!==document.activeElement) el.value = lbV(L,'hari',lbHariAuto(L)); });
+}
 // model tabel Keadaan Siswa, terisi dari Data Siswa (student_counts / student_rombel / siswa_mutasi)
 function lbSdModel(school, L){
   const cls = APP.studentClasses[school.jenjang]||[], rel = APP.studentReligions[school.jenjang]||[];
@@ -2522,7 +2539,7 @@ function lbSdModel(school, L){
   const sumC = (list,f)=>{ const o=blank(); (list||[]).filter(f).forEach(r=>{ const t=o[r.class_key]; if(t){ t.l+=lbN(r.male); t.p+=lbN(r.female); } }); return o; };
   const mk = kind=>{ const o=blank(); cls.forEach(c=>{ const x=mutClassSum(L.mut, kind, c.key); o[c.key]={l:x.l,p:x.p}; }); return o; };
   const cur = sumC(L.cnt,()=>true), prev = sumC(L.cntPrev,()=>true), mas = mk('masuk'), kel = mk('keluar');
-  const hari = lbN(lbV(L,'hari')), rows = [];
+  const hari = lbN(lbV(L,'hari',lbHariAuto(L))), rows = [];
   const lp = (a,b,get,kf)=>{ let tl=0,tp=0; const cells=[];
     cls.forEach(c=>{ const x=get(c.key); let l=x.l, p=x.p; const kl=kf&&kf(c.key,'L'), kp=kf&&kf(c.key,'P');
       if(kl) l=lbN(lbV(L,kl,x.l||'')); if(kp) p=lbN(lbV(L,kp,x.p||''));
@@ -2545,26 +2562,31 @@ function lbSdModel(school, L){
   rel.forEach((r,i)=>{ const o=sumC(L.cnt,x=>x.religion_key===r.key); lp(i===0?'Agama / Kepercayaan':'',': '+r.label,ck=>o[ck]); });
   one('JUMLAH',undefined,ck=>cur[ck].l+cur[ck].p);
   const av = (f,ck)=>lbN(lbV(L,`ab_${f}_${ck}`));
-  const pct = (jml,ab)=> hari>0&&jml>0 ? (ab/(jml*hari)*100).toFixed(1).replace('.',',')+'%' : '';
+  const pctN = (jml,ab)=> hari>0&&jml>0 ? (ab/(jml*hari)*100).toFixed(1).replace('.',',') : '';
+  const pct = (jml,ab)=>{ const x = pctN(jml,ab); return x==='' ? '' : x+'%'; };
   let tAb=0, tJml=0; cls.forEach(c=>{ tAb+=av('sakit',c.key)+av('izin',c.key)+av('alpa',c.key); tJml+=cur[c.key].l+cur[c.key].p; });
-  rows.push({a:'Rata-rata % absen',t:'one',cells:cls.map(c=>({v:pct(cur[c.key].l+cur[c.key].p, av('sakit',c.key)+av('izin',c.key)+av('alpa',c.key))})),tot:pct(tJml,tAb)});
+  // baris hari efektif (bisa diedit di sini; sama dengan isian di panel kanan)
+  rows.push({a:'Jumlah hari sekolah efektif',t:'one',hari:true,k:'hari',cells:cls.map(()=>({v:''})),tot:lbV(L,'hari',lbHariAuto(L))});
+  rows.push({a:'Rata-rata % absen',t:'one',calc:'pct_tot',cells:cls.map(c=>({v:pct(cur[c.key].l+cur[c.key].p, av('sakit',c.key)+av('izin',c.key)+av('alpa',c.key)),calc:'pct_'+c.key})),tot:pct(tJml,tAb)});
   const ab = {};
-  [['sakit','JUMLAH SAKIT'],['izin','IZIN'],['alpa','ALPA']].forEach(([f,lab])=>{ ab[f]=one(lab,undefined,()=> '',ck=>`ab_${f}_${ck}`); });
-  return {cls, rows, ab, hari};
+  [['sakit','JUMLAH SAKIT'],['izin','IZIN'],['alpa','ALPA']].forEach(([f,lab])=>{ ab[f]=one(lab,undefined,()=> '',ck=>`ab_${f}_${ck}`); rows[rows.length-1].calc='abtot_'+f; });
+  return {cls, rows, ab, hari, jml:tJml, pctN};
 }
 function lbSdItems(M, L, school){
   const G = lbGuruAuto(L), it = [], S = {A:'A. KEADAAN GEDUNG',B:'B. KEADAAN GURU / PEGAWAI',C:'C. ABSENSI MURID',D:'D. MOBILER'};
   const add = (sec,lab,k,auto,unit,o)=>it.push(Object.assign({sec,lab,k,auto,unit:unit||'',v:lbV(L,k,auto)},o||{}));
-  const calc = (sec,lab,val,unit)=>it.push({sec,lab,unit:unit||'',v:String(val)});
+  const calc = (sec,lab,val,unit,id)=>it.push({sec,lab,unit:unit||'',v:String(val),calc:id});
   add(S.A,'a. Kualitasnya','kualitas','','',{sel:['','Permanen','Semi Permanen','Darurat']});
   add(S.A,'b. Dibangun oleh / Tgl. No.','dibangun','','',{wide:1});
   add(S.A,'c. Banyak bilik — dibutuhkan','bilikButuh','','Buah'); add(S.A,'    sudah ada','bilikAda','','Buah');
   add(S.A,'    kekurangan','bilikKurang',Math.max(0,lbN(lbV(L,'bilikButuh'))-lbN(lbV(L,'bilikAda'))),'Buah');
   [['rPerm','d. Keadaan ruang — Permanen'],['rSemi','    Semi Permanen'],['rDar','    Darurat'],['rPinj','    Pinjaman']].forEach(([k,l])=>add(S.A,l,k,'','Buah'));
   lbGuruList(L).forEach((o,i)=>add(S.B,o.n||'',o.k,G[o.k]!==undefined?G[o.k]:'',o.u||'',{gur:i,mn:o.n||'',mu:o.u||''}));
-  add(S.C,'1. Jumlah hari sekolah efektif','hari','','Hari');
-  add(S.C,'2. Absen bulan ini — Sakit','abSakit',M.ab.sakit,''); add(S.C,'    Izin','abIzin',M.ab.izin,''); add(S.C,'    Alpa','abAlpa',M.ab.alpa,'');
-  add(S.C,'    JML','abJml',lbN(lbV(L,'abSakit',M.ab.sakit))+lbN(lbV(L,'abIzin',M.ab.izin))+lbN(lbV(L,'abAlpa',M.ab.alpa)),'');
+  add(S.C,'1. Jumlah hari sekolah efektif','hari',lbHariAuto(L),'Hari',{hari:1});
+  // Persentase terhadap (jumlah murid x hari efektif); angka sakit/izin/alpa per kelas diisi pada tabel di kiri
+  const pp = n=>M.pctN(M.jml, n);
+  calc(S.C,'2. Absen bulan ini — Sakit',pp(M.ab.sakit),'%','pn_sakit'); calc(S.C,'    Izin',pp(M.ab.izin),'%','pn_izin'); calc(S.C,'    Alpa',pp(M.ab.alpa),'%','pn_alpa');
+  calc(S.C,'    JML',pp(M.ab.sakit+M.ab.izin+M.ab.alpa),'%','pn_jml');
   lbMobList(L).forEach((o,i)=>add(S.D,(i+1)+'. '+(o.n||''),o.k,'',o.u||'',{mob:i,mn:o.n||'',mu:o.u||''}));
   return it;
 }
@@ -2572,22 +2594,27 @@ function lbSdTableHtml(M, ro){
   const n = M.cls.length;
   const cell = (c,cs)=> (c.k && !ro)
     ? `<td${cs?` colspan="${cs}"`:''}><input class="${lbCls(c.k,'')}" style="text-align:center;min-width:34px;padding:2px 3px;" value="${esc(c.v)}" oninput="lbSdSet('${esc(c.k)}',this.value)"></td>`
-    : `<td class="c"${cs?` colspan="${cs}"`:''}>${esc(c.v)}</td>`;
+    : `<td class="c"${cs?` colspan="${cs}"`:''}${c.calc?` data-calc="${esc(c.calc)}"`:''}>${esc(c.v)}</td>`;
   const head = `<tr><th colspan="2" rowspan="3">KEADAAN SISWA</th><th colspan="${n*2}">KELAS</th><th colspan="3" rowspan="2">JUMLAH</th></tr>
     <tr>${M.cls.map(c=>`<th colspan="2">${esc(c.label)}</th>`).join('')}</tr><tr>${M.cls.map(()=>'<th>L</th><th>P</th>').join('')}<th>L</th><th>P</th><th>JML</th></tr>`;
   const body = M.rows.map(r=>{
+    if(r.hari){
+      const hv = r.tot, lab0 = `<td colspan="2"><strong>${esc(r.a)}</strong></td>`;
+      return ro ? `<tr>${lab0}<td class="c" colspan="${n*2}">${esc(hv)} hari</td><td class="c" colspan="3"><b>${esc(hv)}</b></td></tr>`
+        : `<tr>${lab0}<td colspan="${n*2+3}" style="text-align:left;"><input data-hari="1" class="${lbCls('hari',lbHariAuto(APP.lb))}" style="width:64px;text-align:center;" value="${esc(hv)}" oninput="lbSdSet('hari',this.value)"> <span class="small-muted">hari. Ubah di sini; % absen di tabel dan panel kanan ikut menyesuaikan (bawaan: hari Senin–Jumat bulan ini).</span></td></tr>`;
+    }
     const lab = r.b!==undefined ? `<td>${esc(r.a)}</td><td style="white-space:nowrap;">${esc(r.b)}</td>` : `<td colspan="2"><strong>${esc(r.a)}</strong></td>`;
     return r.t==='lp' ? `<tr>${lab}${r.cells.map(c=>cell(c)).join('')}${r.tot.map(v=>`<td class="c"><b>${esc(v)}</b></td>`).join('')}</tr>`
-                      : `<tr>${lab}${r.cells.map(c=>cell(c,2)).join('')}<td class="c" colspan="3"><b>${esc(r.tot)}</b></td></tr>`; }).join('');
+                      : `<tr>${lab}${r.cells.map(c=>cell(c,2)).join('')}<td class="c" colspan="3"${r.calc?` data-calc="${esc(r.calc)}"`:''}><b>${esc(r.tot)}</b></td></tr>`; }).join('');
   return `<div class="table-scroll"><table class="lb-tbl sd-tbl"><thead>${head}</thead><tbody>${body}</tbody></table></div>`;
 }
 function lbSdSideHtml(items, ro){
   const secs = []; items.forEach(i=>{ let s = secs.find(x=>x.t===i.sec); if(!s){ s={t:i.sec,rows:[]}; secs.push(s); } s.rows.push(i); });
   const tr = i=>{ let c;
-    if(!i.k) c = `<b>${esc(i.v)}</b>`;
+    if(!i.k) c = `<b${i.calc?` data-calc="${esc(i.calc)}"`:''}>${esc(i.v)}</b>`;
     else if(ro) c = esc(i.v);
     else if(i.sel) c = `<select onchange="lbSdSet('${i.k}',this.value)">${i.sel.map(o=>`<option ${o===i.v?'selected':''}>${esc(o)}</option>`).join('')}</select>`;
-    else c = `<input class="${lbCls(i.k,i.auto)}" style="${i.wide?'min-width:150px;':'width:64px;text-align:center;'}" value="${esc(i.v)}" oninput="lbSdSet('${i.k}',this.value)">`;
+    else c = `<input${i.hari?' data-hari="1"':''} class="${lbCls(i.k,i.auto)}" style="${i.wide?'min-width:150px;':'width:64px;text-align:center;'}" value="${esc(i.v)}" oninput="lbSdSet('${i.k}',this.value)">`;
     return `<tr><td style="white-space:pre-wrap;word-break:break-word;">${esc(i.lab)}</td><td>:</td><td style="min-width:${i.wide?'160':'72'}px;">${c}</td><td style="white-space:nowrap;">${esc(i.unit)}</td></tr>`; };
   return secs.map(s=>{
     if(s.t.startsWith('B.') && !ro){
@@ -2642,11 +2669,11 @@ function lbPrint(){
   const w = window.open('', '_blank'); if(!w){ alert('Pop-up diblokir browser. Izinkan pop-up untuk situs ini, lalu coba lagi.'); return; }
   w.document.write(html); w.document.close();
 }
-function lbWordSave(title, bodyHtml, fileName, css){
+function lbWordSave(title, bodyHtml, fileName, css, margin){
   const html = `<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" xmlns="http://www.w3.org/TR/REC-html40"><head><meta charset="utf-8"><title>${esc(title)}</title>
   <!--[if gte mso 9]><xml><w:WordDocument><w:View>Print</w:View><w:Zoom>100</w:Zoom></w:WordDocument></xml><![endif]-->
   <style>
-  @page Section1{size:1008pt 612pt; mso-page-orientation:landscape; margin:36pt 36pt 36pt 36pt;}
+  @page Section1{size:1008pt 612pt; mso-page-orientation:landscape; margin:${margin||36}pt ${margin||36}pt ${margin||36}pt ${margin||36}pt;}
   div.Section1{page:Section1}
   body{font-family:Arial,Helvetica,sans-serif;font-size:8pt;color:#000}
   table{border-collapse:collapse}
@@ -2681,20 +2708,31 @@ function lbWord(){
   let body = lbSdBodyHtml(school, L, true);
   // tabel keadaan siswa: beri garis di setiap kolom dan lebar penuh
   body = body.replace('<table class="lb-tbl sd-tbl">', `<table class="lb-tbl sd-tbl" ${BD} style="border-collapse:collapse;">`);
-  // Word tidak mendukung tata letak flex: ubah dua kolom (kiri/kanan) menjadi tabel; tabel kanan juga diberi garis
+  // Word tidak mendukung tata letak flex. Susunan satu halaman: kiri = identitas + tabel siswa;
+  // tengah = A Gedung, B Guru, C Absensi; kanan = D Mobiler. Panel kanan dimulai dari bagian paling atas halaman.
   const a1 = '<div class="sdgrid"><div class="sdL">', a2 = '</div><div class="sdR">';
   const endRe = /<\/div><\/div>(\s*<div class="sec" style="margin-top:10px;">)/;
   const iA = body.indexOf(a1), iR = body.indexOf(a2), m = endRe.exec(body);
   if(iA>=0 && iR>iA && m && m.index>iR){
     const head  = body.slice(0, iA);
     const left  = body.slice(iA+a1.length, iR);
-    const right = body.slice(iR+a2.length, m.index).replace(/<table class="kv">/g, `<table class="kv" ${BD} style="border-collapse:collapse;">`);
     const tail  = body.slice(m.index+12);
-    body = head + '<table width="100%" cellspacing="0" cellpadding="0"><tr><td valign="top" width="57%">' + left +
-           '</td><td valign="top" width="43%" style="padding-left:10px;">' + right + '</td></tr></table>' + tail;
+    const items = lbSdItems(L.sdM, L, school), bySec = {};
+    items.forEach(i=>{ (bySec[i.sec] = bySec[i.sec] || []).push(i); });
+    const nb = t=> esc(t).replace(/^ +/, sp=>'&nbsp;'.repeat(sp.length));
+    const wrow = i=>`<tr><td width="64%">${nb(i.lab)}</td><td width="19%" align="center">${esc(i.v)}</td><td width="17%">${esc(i.unit)}</td></tr>`;
+    const wsec = k=>`<div class="st">${esc(k)}</div><table class="kv" ${BD} style="border-collapse:collapse;table-layout:fixed;">${bySec[k].map(wrow).join('')}</table>`;
+    const keys = Object.keys(bySec);
+    const mid = keys.filter(k=>!k.startsWith('D.')).map(wsec).join(''), right = keys.filter(k=>k.startsWith('D.')).map(wsec).join('');
+    // isi tiap sel dibungkus paragraf rapat (tanpa jarak) supaya tinggi baris kecil dan semuanya muat satu halaman
+    const tight = h=> h.replace(/(<t[dh][^>]*>)([\s\S]*?)(<\/t[dh]>)/g, (mm,o,c,e)=> /<(table|div|p)[ >]/.test(c) ? mm : o+'<p style="margin:0pt;margin-top:0pt;margin-bottom:0pt;line-height:9pt;mso-line-height-rule:exactly;">'+c+'</p>'+e);
+    body = '<table width="100%" cellspacing="0" cellpadding="0" style="table-layout:fixed;"><tr>' +
+           '<td valign="top" width="54%">' + tight(head) + tight(left) + '</td>' +
+           '<td valign="top" width="24%" style="padding-left:6px;">' + tight(mid) + '</td>' +
+           '<td valign="top" width="22%" style="padding-left:6px;">' + tight(right) + '</td></tr></table>' + tail;
   }
   lbWordSave('Lapor Bulanan '+school.name+' '+monthLabel(L.period), body, 'Lapor-Bulanan-'+safe+'-'+L.period+'.doc',
-    '.sd-tbl th,.sd-tbl td{border:1px solid #000;padding:1px 3px;font-size:7pt} .sd-tbl th{background:#eeeeee;text-align:center} .c{text-align:center} table.kv td{border:1px solid #000;padding:1px 4px;vertical-align:top;font-size:7.5pt} .sdhead table.kv td{border:none;padding:0 3px} .st{font-weight:bold;margin:4px 0 1px}');
+    'td,th{line-height:9pt;mso-line-height-rule:exactly} .sd-tbl th,.sd-tbl td{border:1px solid #000;padding:0 2px;font-size:7pt} .sd-tbl th{background:#eeeeee;text-align:center} .c{text-align:center} table.kv td{border:1px solid #000;padding:0 3px;vertical-align:top;font-size:7pt} .sdhead table.kv td{border:none;padding:0 3px;font-size:7pt} .st{font-weight:bold;font-size:7.5pt;margin:3px 0 1px} p{margin:0pt}', 24);
 }
 function lbExcel(){
   if(lbTabNow()==='guru') return lbExcelGuru();
