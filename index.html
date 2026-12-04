@@ -2270,13 +2270,13 @@ const LB = [
  {k:'status',h:'Status',t:'txt',p:/kepegawaian|status (pegawai|ptk|guru)|^status$/i},
  {k:'gol',h:'Gol. dan Masa Berlakunya',t:'gol',p:/golongan|pangkat|^gol/i,p2:/tmt.*(gol|pangkat)|masa berlaku/i},
  {k:'gaji',h:'Gaji Pokok',t:'txt',p:/gaji/i},
- {k:'sk',h:'Tgl, No. & SK Pengangkatan',t:'txt',p:/sk.*(angkat|cpns|pertama)|(no|nomor|tgl).*sk/i},
+ {k:'sk',h:'Tgl, No. & SK Pengangkatan',t:'sk',p:/(no|nomor)\.?\s*sk|sk.*(angkat|cpns|p3k|pertama)|^sk\b/i,p2:/(tgl|tanggal)\.?.*(pengangkatan|angkat|cpns|p3k)|pengangkatan.*(cpns|p3k)|tmt.*(cpns|p3k|angkat)/i},
  {k:'mgTH',h:'TH',t:'th',p:/masa kerja.*gol/i},
  {k:'mgBL',h:'BL',t:'bl',p:/masa kerja.*gol/i},
  {k:'msTH',h:'TH',t:'th',p:/masa kerja.*(seluruh|total|keseluruhan)|^masa kerja$/i},
  {k:'msBL',h:'BL',t:'bl',p:/masa kerja.*(seluruh|total|keseluruhan)|^masa kerja$/i},
- {k:'guru',h:'Sebagai Guru',t:'date',p:/(sebagai|mulai|tmt|awal).*guru/i},
- {k:'daerah',h:'Di Daerah Ini',t:'date',p:/daerah|kota|kabupaten/i},
+ {k:'guru',h:'Sebagai Guru',t:'date',pf:/(tgl|tanggal)\.?.*sebagai\s*guru|sebagai\s*guru/i,p:/(sebagai|mulai|tmt|awal).*guru/i},
+ {k:'daerah',h:'Di Daerah Ini',t:'date',pf:/(tgl|tanggal)\.?.*daerah|di\s*daerah\s*ini/i,p:/daerah|kota|kabupaten/i},
  {k:'sekolah',h:'Di Sek. Ini',t:'date',p:/(di )?sek(olah)?.*ini|tmt.*(sekolah|tugas)/i},
  {k:'sakit',h:'Sakit',t:'num',p:/sakit/i},
  {k:'izin',h:'Izin',t:'num',p:/izin/i},
@@ -2284,16 +2284,33 @@ const LB = [
  {k:'jumlah',h:'Jumlah',t:'sum'},
  {k:'ket',h:'KET',t:'txt',p:/^ket|keterangan/i}
 ];
+// kolom PTK yang paling tepat untuk entri laporan (pola pf), mengutamakan tipe Tanggal
+function lbPfField(e, fields){
+  if(!e.pf) return null;
+  const ok = fields.filter(f=>f.type!=='photo');
+  return ok.find(f=>f.type==='date' && e.pf.test(f.label||'')) || ok.find(f=>e.pf.test(f.label||'')) || null;
+}
 function lbGuessMap(fields){
   const ok = fields.filter(f=>f.type!=='photo'), m = {};
   LB.forEach(e=>{
     if(!e.p) return;
-    const a = ok.find(f=>e.p.test(f.label||'')), b = e.p2 ? ok.find(f=>f!==a && e.p2.test(f.label||'')) : null;
+    const a = lbPfField(e, fields) || ok.find(f=>e.p.test(f.label||'')), b = e.p2 ? ok.find(f=>f!==a && e.p2.test(f.label||'')) : null;
     // kolom tenure/tanggal: utamakan tipe yang sesuai
     const pick = (e.t==='th'||e.t==='bl') ? (ok.find(f=>f.type==='tenure' && e.p.test(f.label||'')) || a) : a;
     m[e.k] = [pick?pick.key:'', b?b.key:''];
   });
   return m;
+}
+// Peta kolom tersimpan dipakai apa adanya, kecuali kolom 'Tgl, No. & SK Pengangkatan' yang dilengkapi otomatis dari data PTK bila belum terisi
+function lbMergeMap(saved, fields){
+  const guess = lbGuessMap(fields);
+  if(!saved) return guess;
+  const map = Object.assign({}, saved), cur = (map.sk||['','']).slice(), g = guess.sk || ['',''];
+  // 'Sebagai Guru' & 'Di Daerah Ini': ikut kolom tanggal yang tepat di Data PTK (tidak ada pengaturan manual, jadi aman disamakan)
+  LB.forEach(e=>{ const f = lbPfField(e, fields); if(f) map[e.k] = [f.key, '']; });
+  if(!cur[0] && !cur[1]) map.sk = g;
+  else if(!cur[1] && g[1] && g[1]!==cur[0]) map.sk = [cur[0], g[1]];
+  return map;
 }
 const LB_BLN = ['JANUARI','FEBRUARI','MARET','APRIL','MEI','JUNI','JULI','AGUSTUS','SEPTEMBER','OKTOBER','NOVEMBER','DESEMBER'];
 function lbDate(v, long){
@@ -2317,6 +2334,7 @@ function lbAuto(e, r, period, fields, map){
     case 'ttl': return a&&b ? a+',\n'+b : (a||b);
     case 'ijazah': return a+(b?' / '+b:'');
     case 'gol': return a+(b?'\n'+b:'');
+    case 'sk': return [b,a].filter(Boolean).join('\n');
     case 'jk': return /^(l|laki)/i.test(a) ? 'L' : /^(p|perempuan)/i.test(a) ? 'P' : a;
     case 'th': case 'bl': {
       const s = fa && fa.type==='date' ? computeMasaKerja(r[fa.key], period) : a;
@@ -2373,7 +2391,7 @@ async function lbFetch(school, period){
   return { school, period, recs, prevRecs:g, cnt:d.data||[], rombel:e.data||[], cntPrev:f.data||[],
            mut: m.data || {masuk:{},keluar:{}}, sdBase: base, sd:{v:Object.assign({}, base, (doc.sd&&doc.sd.v)||{})},
            ov: doc.ov||{}, sig: Object.assign({pwNama: pw?pw.name:''}, mp.sig||{}, doc.sig||{}),
-           map: mp.map || lbGuessMap(APP.instruments[school.jenjang]||[]), ro:false, _ms: Math.round(performance.now()-t0) };
+           map: lbMergeMap(mp.map, APP.instruments[school.jenjang]||[]), ro:false, _ms: Math.round(performance.now()-t0) };
 }
 async function loadLaporan(month){
   APP.lbMonth = month || APP.lbMonth || currentMonthStr();
