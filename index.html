@@ -623,8 +623,15 @@ async function loadAllSchools(){
   APP.allSchools = data || [];
 }
 async function loadAllUsersForAdmin(){
-  const {data} = await sb.from('profiles').select('*');
+  const [{data}, {data:um}] = await Promise.all([ sb.from('profiles').select('*'), sb.from('usernames').select('*') ]);
   APP.allUsers = data || [];
+  // pemetaan uid -> username (hanya yang masih aktif) untuk ditampilkan di halaman Admin
+  APP.usernameByUid = {};
+  (um||[]).forEach(r=>{ if(r.status==='active' && r.uid) APP.usernameByUid[r.uid] = r.username || r.id; });
+}
+function unameCell(u){
+  const n = (APP.usernameByUid||{})[u.id];
+  return n ? `<code>${esc(n)}</code>` : `<span class="small-muted" title="Username akan tampil setelah pengguna ini login sekali">-</span>`;
 }
 async function loadMyBinaan(){
   const {data} = await sb.from('schools').select('*').eq('pengawas_id', APP.user.id);
@@ -1104,15 +1111,15 @@ function adminApprovalPage(){
   return `
   <div class="card"><h3>Menunggu Persetujuan (${pending.length})</h3>
     ${pending.length===0 ? '<div class="empty">Tidak ada pendaftaran yang menunggu.</div>' : `
-    <div class="table-scroll"><table><thead><tr><th>Nama</th><th>Peran</th><th>Keterangan</th><th>Tgl Daftar</th><th>Aksi</th></tr></thead>
-    <tbody>${pending.map(u=>`<tr><td>${esc(u.name)}</td><td>${roleTag(u.role)}</td><td>${esc(u.wilayah||u.instansi||(APP.allSchools.find(s=>s.id===u.school_id)||{}).name||'-')}</td><td>${fmtDateTime(u.created_at)}</td>
+    <div class="table-scroll"><table><thead><tr><th>Nama</th><th>Username</th><th>Peran</th><th>Keterangan</th><th>Tgl Daftar</th><th>Aksi</th></tr></thead>
+    <tbody>${pending.map(u=>`<tr><td>${esc(u.name)}</td><td>${unameCell(u)}</td><td>${roleTag(u.role)}</td><td>${esc(u.wilayah||u.instansi||(APP.allSchools.find(s=>s.id===u.school_id)||{}).name||'-')}</td><td>${fmtDateTime(u.created_at)}</td>
       <td><button class="btn btn-teal btn-sm" onclick="adminDecidePengawas('${u.id}','approved')">Setujui</button>
       <button class="btn btn-danger btn-sm" onclick="adminDecidePengawas('${u.id}','rejected')">Tolak</button></td></tr>`).join('')}</tbody></table></div>`}
   </div>
   <div class="card"><h3>Riwayat Keputusan</h3>
     ${decided.length===0 ? '<div class="empty">Belum ada riwayat.</div>' : `
-    <div class="table-scroll"><table><thead><tr><th>Nama</th><th>Peran</th><th>Status</th></tr></thead>
-    <tbody>${decided.map(u=>`<tr><td>${esc(u.name)}</td><td>${roleTag(u.role)}</td><td><span class="badge ${u.status==='approved'?'badge-terverifikasi':'badge-revisi'}">${u.status==='approved'?'Disetujui':'Ditolak'}</span></td></tr>`).join('')}</tbody></table></div>`}
+    <div class="table-scroll"><table><thead><tr><th>Nama</th><th>Username</th><th>Peran</th><th>Status</th></tr></thead>
+    <tbody>${decided.map(u=>`<tr><td>${esc(u.name)}</td><td>${unameCell(u)}</td><td>${roleTag(u.role)}</td><td><span class="badge ${u.status==='approved'?'badge-terverifikasi':'badge-revisi'}">${u.status==='approved'?'Disetujui':'Ditolak'}</span></td></tr>`).join('')}</tbody></table></div>`}
   </div>`;
 }
 async function adminDecidePengawas(id, status){
@@ -1138,9 +1145,9 @@ function adminUsersPage(){
       <button class="btn btn-gold btn-sm" onclick="openNewAccountModal('admin')">+ Tambah Admin Baru</button>
     </div>
     <p class="small-muted">Sebuah akun harus tetap ada minimal 1 Admin aktif — sistem akan menolak mencabut akses Admin terakhir.</p>
-    <div class="table-scroll"><table><thead><tr><th>Nama</th><th>Status</th><th>Aksi</th></tr></thead>
+    <div class="table-scroll"><table><thead><tr><th>Nama</th><th>Username</th><th>Status</th><th>Aksi</th></tr></thead>
     <tbody>${admins.map(u=>`
-      <tr><td>${esc(u.name)}${u.id===APP.user.id?' <span class="small-muted">(Anda)</span>':''}</td>
+      <tr><td>${esc(u.name)}${u.id===APP.user.id?' <span class="small-muted">(Anda)</span>':''}</td><td>${unameCell(u)}</td>
       <td><span class="badge ${u.status==='approved'?'badge-terverifikasi':'badge-revisi'}">${statusTag(u.status)}</span></td>
       <td><button class="btn btn-danger btn-sm" onclick="adminRevokeAdmin('${u.id}')" ${admins.length<=1?'disabled':''}>Cabut Akses Admin</button></td></tr>`).join('')}
     </tbody></table></div>
@@ -1150,9 +1157,9 @@ function adminUsersPage(){
       <button class="btn btn-outline btn-sm" onclick="openNewAccountModal('operator')">+ Tambah Akun Baru</button>
     </div>
     ${others.length===0 ? '<div class="empty">Belum ada pengguna lain.</div>' : `
-    <div class="table-scroll"><table><thead><tr><th>Nama</th><th>Peran</th><th>Status</th><th>Aksi</th></tr></thead>
+    <div class="table-scroll"><table><thead><tr><th>Nama</th><th>Username</th><th>Peran</th><th>Status</th><th>Aksi</th></tr></thead>
     <tbody>${others.map(u=>`
-      <tr><td>${esc(u.name)}</td>
+      <tr><td>${esc(u.name)}</td><td>${unameCell(u)}</td>
       <td><select onchange="adminChangeRole('${u.id}', this.value)">
         ${['operator','kepala_sekolah','pengawas','dinas','admin'].map(r=>`<option value="${r}" ${u.role===r?'selected':''}>${roleTag(r)}</option>`).join('')}
       </select></td>
