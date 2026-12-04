@@ -2278,9 +2278,9 @@ const LB = [
  {k:'guru',h:'Sebagai Guru',t:'date',pf:/(tgl|tanggal)\.?.*sebagai\s*guru|sebagai\s*guru/i,p:/(sebagai|mulai|tmt|awal).*guru/i},
  {k:'daerah',h:'Di Daerah Ini',t:'date',pf:/(tgl|tanggal)\.?.*daerah|di\s*daerah\s*ini/i,p:/daerah|kota|kabupaten/i},
  {k:'sekolah',h:'Di Sek. Ini',t:'date',p:/(di )?sek(olah)?.*ini|tmt.*(sekolah|tugas)/i},
- {k:'sakit',h:'Sakit',t:'num',p:/sakit/i},
- {k:'izin',h:'Izin',t:'num',p:/izin/i},
- {k:'alpa',h:'Alpa',t:'num',p:/alpa|alpha/i},
+ {k:'sakit',h:'Sakit',t:'num',pf:/^\s*s\s*$|^\s*s\s*[\(\/\-]|sakit/i,p:/sakit/i},
+ {k:'izin',h:'Izin',t:'num',pf:/^\s*i\s*$|^\s*i\s*[\(\/\-]|izin|ijin/i,p:/izin/i},
+ {k:'alpa',h:'Alpa',t:'num',pf:/^\s*a\s*$|^\s*a\s*[\(\/\-]|alpa|alpha|alfa|tanpa\s*ket/i,p:/alpa|alpha/i},
  {k:'jumlah',h:'Jumlah',t:'sum'},
  {k:'ket',h:'KET',t:'txt',p:/^ket|keterangan/i}
 ];
@@ -2288,7 +2288,8 @@ const LB = [
 function lbPfField(e, fields){
   if(!e.pf) return null;
   const ok = fields.filter(f=>f.type!=='photo');
-  return ok.find(f=>f.type==='date' && e.pf.test(f.label||'')) || ok.find(f=>e.pf.test(f.label||'')) || null;
+  const want = e.t==='date' ? 'date' : e.t==='num' ? 'number' : null; // utamakan tipe kolom yang sesuai
+  return (want && ok.find(f=>f.type===want && e.pf.test(f.label||''))) || ok.find(f=>e.pf.test(f.label||'')) || null;
 }
 function lbGuessMap(fields){
   const ok = fields.filter(f=>f.type!=='photo'), m = {};
